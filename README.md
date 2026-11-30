@@ -11,7 +11,7 @@
 🔗 **Dataset (Mendeley Data):** [https://data.mendeley.com/datasets/64cc5w5dxy/1](https://data.mendeley.com/datasets/64cc5w5dxy/1) (DOI: `10.17632/64cc5w5dxy.1`)  
 🔗 **Public Kaggle Notebook:** [https://www.kaggle.com/code/asfarhossainsitab/aiml-506-project-drugreview](https://www.kaggle.com/code/asfarhossainsitab/aiml-506-project-drugreview)  
 🔗 **GitHub Repository:** [https://github.com/ahsitab/DrugInsight-RAG](https://github.com/ahsitab/DrugInsight-RAG)  
-📄 **Academic Report (PDF):** [`AIML506_GraphRAG_vs_VectorRAG.pdf`](AIML506_GraphRAG_vs_VectorRAG.pdf) (16-Page IEEE Conference Paper)
+📄 **Academic Report (PDF):** [`AIML506_GraphRAG_vs_VectorRAG.pdf`](AIML506_GraphRAG_vs_VectorRAG.pdf) (15-Page IEEE Conference Paper)
 
 ---
 
@@ -132,18 +132,21 @@ DrugInsight-RAG/
 ├── README.md                                    # Comprehensive project documentation & results
 ├── .gitignore                                   # Excludes large raw datasets (>100MB)
 ├── .gitattributes                               # Binary protection for PDFs & images
-├── AIML506_GraphRAG_vs_VectorRAG.pdf            # 15-Page IEEE Conference Paper
-├── DrugInsight-RAG_Report.pdf                   # Publication Report (copy)
+├── AIML506_GraphRAG_vs_VectorRAG.pdf            # 15-Page IEEE Conference Paper (complete master report)
 ├── data/
 │   ├── drug_reviews_sample.csv                  # Stratified 4,500 review sample (1.82 MB)
 │   ├── benchmark.json                           # 30 Evaluation questions with gold references
 │   └── data_card.json                           # Dataset provenance & quality metadata
 ├── notebooks/
 │   └── aiml-506-project-drugreview.ipynb        # Complete executed Kaggle notebook (68 cells, 123 outputs)
+├── latex_source/                                # Complete self-contained Overleaf-ready LaTeX package
+│   ├── main.tex                                 # Master IEEEtran LaTeX document (3 authors, links, figures)
+│   ├── README.md                                # Compilation & Overleaf upload instructions
+│   └── figures/                                 # 6 Publication-ready high-resolution figures
 └── report/
-    ├── AIML506_GraphRAG_vs_VectorRAG.pdf        # IEEE Conference Report
-    ├── AIML506_2026-2-74-008_GraphRAG_vs_VectorRAG.pdf # Named with Student ID
-    └── AIML506_Project_Report.tex               # Overleaf-ready LaTeX source
+    ├── AIML506_GraphRAG_vs_VectorRAG.pdf        # IEEE Conference Report (sync copy)
+    ├── AIML506_Project_Report.tex               # Synchronized LaTeX source
+    └── figures/                                 # Synchronized figures directory
 ```
 
 ---

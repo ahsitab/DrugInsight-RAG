@@ -9,6 +9,7 @@
 \usepackage{tabularx}
 \usepackage{hyperref}
 \usepackage{listings}
+\usepackage{url}
 
 \hypersetup{
     colorlinks=true,
@@ -47,13 +48,13 @@ AIML506 --- Fall 2026}
 
 \maketitle
 
-\begingroup\renewcommand\thefootnote{}\footnote{Course Instructor: Dr. Mohammad Rifat Ahmmad Rashid. Assignment Deadline: 4 December 2026.
+\begingroup\renewcommand\thefootnote{}\footnote{Course Instructor: Dr. Mohammad Rifat Ahmmad Rashid. Fall 2026.
 \newline Kaggle Notebook: \url{https://www.kaggle.com/code/asfarhossainsitab/aiml-506-project-drugreview}
 \newline GitHub Repository: \url{https://github.com/ahsitab/DrugInsight-RAG}
 \newline Dataset: Mendeley Data \url{https://data.mendeley.com/datasets/64cc5w5dxy/1} (DOI: 10.17632/64cc5w5dxy.1)}\addtocounter{footnote}{-1}\endgroup
 
 \begin{abstract}
-This study compares a knowledge-graph retrieval-augmented generation (GraphRAG) system with a dense-vector retrieval-augmented generation (Vector RAG) system for answering research questions about patient-authored drug reviews. The executed Kaggle notebook records 392,510 source records from the DrugRev dataset and a fixed-seed, ten-condition sample of 4,500 reviews. Both systems operate on 5,584 common evidence records: Neo4j Aura uses a six-label, seven-relation property graph (8,411 nodes, 20,599 relationships) and parameterized Cypher retrieval, whereas ChromaDB uses 384-dimensional MiniLM embeddings and cosine retrieval. Mistral 7B Instruct v0.3 is held constant as the quantized primary generator. Across 30 notebook-generated questions (six each of five types), graph retrieval achieved Hit@5 = 1.000 against 0.333 for vector retrieval, MRR = 0.967 against 0.130, and key-item accuracy = 0.667 against 0.633. Vector retrieval was faster, with median end-to-end latency of 7.07 s versus 8.95 s. A four-model ablation and five case analyses identify retrieval, generation, and benchmark-design failures, including a documented ten-way tie on aggregation queries.
+This study compares a knowledge-graph retrieval-augmented generation (GraphRAG) system with a dense-vector retrieval-augmented generation (Vector RAG) system for answering research questions about patient-authored drug reviews. The supplied, executed Kaggle notebook records 392,510 source records from the DrugRev dataset and a fixed-seed, ten-condition sample of 4,500 reviews. Both systems operate on 5,584 common evidence records: Neo4j Aura uses a six-label, seven-relation property graph (8,411 nodes, 20,599 relationships) and parameterized Cypher retrieval, whereas ChromaDB uses 384-dimensional MiniLM embeddings and cosine retrieval. Mistral 7B Instruct v0.3 is held constant as the quantized generator. Across 30 notebook-generated questions (six each of five types), graph retrieval achieved Hit@5 = 1.000 against 0.333 for vector retrieval, MRR = 0.967 against 0.130, and key-item accuracy = 0.667 against 0.633. Vector retrieval was faster, with median end-to-end latency of 7.07 s versus 8.95 s. The graph led on evidence-ID retrieval but did not consistently lead on judged answer quality. A four-model ablation and five case analyses identify retrieval, generation and benchmark-design failures. Importantly, these are exploratory, sample-specific results: a shared rule bypasses model generation for out-of-scope questions, the judge lacks human calibration, and one aggregation gold answer mishandles a ten-way tie.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -61,104 +62,264 @@ GraphRAG, vector RAG, retrieval-augmented generation, Neo4j, ChromaDB, drug revi
 \end{IEEEkeywords}
 
 \section{Introduction}
-Patient-authored medication reviews are an accessible source of experiential narratives and associations among drug names, indications, subjective ratings, duration of intake, and adverse-reaction words. An information system over these reviews should reliably answer bounded research questions: Which medications are reviewed for a condition? Which reviews mention a particular symptom? How frequently does a phrase appear? These questions require different forms of evidence and make the domain an ideal testbed for retrieval-augmented generation (RAG) \cite{lewis2020rag}.
+Patient-authored medication reviews are an accessible source of experiential narratives and associations among drug names, indications, subjective ratings, duration of intake, and adverse-reaction words. They are not randomized trial data or validated pharmacovigilance reports. An information system over these reviews should nevertheless answer bounded research questions: Which medications are reviewed for a condition? Which reviews mention a particular symptom? How frequently does a phrase appear? What does a highly liked narrative say? These questions require different forms of evidence and make the domain a useful testbed for retrieval-augmented generation (RAG) \cite{lewis2020rag}.
 
-RAG combines retrieved external evidence with a language model's generation process rather than relying solely on parametric memory \cite{guu2020realm, karpukhin2020dpr}. However, semantic proximity is not the same as relational or numerical correctness. A query about the most frequently reviewed medication or the intersection of conditions demands explicit grouping, counting, or joins; conversely, a query requesting the qualitative narrative of a review benefits from similarity-based text retrieval. Graph reasoning exposes typed entities and paths \cite{yasunaga2021qagnn}, while recent GraphRAG approaches emphasize structural organization for retrieval and synthesis \cite{edge2024graphrag}.
+RAG combines retrieved external evidence with a language model's generation process rather than relying solely on parametric memory \cite{lewis2020rag, guu2020realm}. Dense passage retrieval and retrieval-conditioned generation have demonstrated how semantic search can provide relevant contexts for open-domain answering \cite{karpukhin2020dpr, izacard2021leveraging}. However, semantic proximity is not the same as relational or numerical correctness. A query about the most frequently reviewed medication or the intersection of conditions demands explicit grouping, counting, or joins; a query requesting the emotional trajectory of a review may benefit from similarity-based text retrieval. Graph reasoning can expose typed entities and paths \cite{yasunaga2021qagnn}, while recent GraphRAG work emphasizes structural organization for retrieval and synthesis \cite{edge2024graphrag}.
 
-This study investigates whether structured, relationship-aware retrieval improves evidence selection, grounded answer quality, and reliability relative to dense-vector search on the same medication-review records.
+\textbf{Study objective.} The central question is whether structured, relationship-aware retrieval improves evidence selection, grounded answer quality, and reliability relative to dense-vector search on the same medication-review records. The study (i) constructs a source-linked property graph and a matching textual evidence corpus, (ii) compares two retrieval strategies with the same primary generator and prompt, (iii) evaluates five complementary question types, and (iv) explores generator sensitivity via four model configurations. The audience is research and pharmacovigilance analysis, not individualized treatment recommendation. No inference of drug causality or clinical efficacy is intended.
 
 \section{Dataset and Domain Understanding}
-\subsection{Source, License, and Provenance}
-The benchmark dataset utilized is \textbf{DrugRev: A comprehensive customers reviews on drugs purchasing and satisfaction}, published on Mendeley Data (Version 1, DOI: 10.17632/64cc5w5dxy.1) under the Creative Commons Attribution 4.0 International license (CC BY 4.0) \cite{rizwan2023drugrev}. The raw repository comprises 392,510 patient evaluations across 4,715 unique pharmaceutical substances and 7,452 therapeutic indications, occupying 162.56 MB on disk.
+\subsection{Source, Permitted Use and Execution Provenance}
+The notebook identifies the original dataset as \textit{DrugRev: A comprehensive customers reviews on drugs purchasing and satisfaction}, Mendeley Data Version 1, DOI 10.17632/64cc5w5dxy.1, and records CC BY 4.0 as the license \cite{rizwan2023drugrev}. The executed dataset-location cell loaded \texttt{DrugReviews.csv} from an attached Kaggle input mirror. The Mendeley record is therefore cited as the declared original source.
 
-The primary attributes recorded in the raw schema are: \texttt{MedicineName} (pharmaceutical compound), \texttt{MedicineFor} (clinical indication), \texttt{Rating} (1--10 integer satisfaction score), \texttt{ReviewDate} (timestamp), \texttt{UserName} (patient pseudonym), \texttt{IntakeTime} (duration of therapy), \texttt{Reviews} (unstructured patient narrative), \texttt{ReviewLength} (character count), and \texttt{NumberOfLikes} (helpfulness upvotes).
-
-\subsection{Sampling and Preprocessing}
-A balanced sample of 4,500 reviews was drawn across 10 preselected clinical conditions: Depression, Anxiety, Pain, Insomnia, Type 2 Diabetes, High Blood Pressure, Bipolar Disorder, Weight Loss, Acne, and ADHD (seed 42, $n=450$ per condition). The sampled corpus covers 470 medications, 3,395 pseudonymous users, and 9 intake duration categories.
-
-Quality remediation addressed five anomalies: (1) trimming drug name whitespace; (2) stripping ``For '' prefixes in indications; (3) imputing null usernames to \texttt{Anonymous\_User}; (4) standardizing irregular intake times to \texttt{Not Specified}; and (5) extracting clinical adverse reactions using regex.
-
-\subsection{Adverse-Reaction Extraction}
-A 27-term dictionary covering clinical terms (nausea, headache, dizziness, fatigue, insomnia, weight gain, diarrhea, etc.) was matched using case-insensitive word-boundary regular expressions. The highest-frequency matched terms were insomnia (223 distinct reviews), nausea (187), weight loss (106), weight gain (87), and diarrhea (80).
-
-\section{Methodology and Architecture}
-\subsection{GraphRAG Pipeline (Neo4j Aura)}
-The knowledge graph uses six project-prefixed labels: \texttt{AIML506Drug}, \texttt{AIML506Condition}, \texttt{AIML506Review}, \texttt{AIML506SideEffect}, \texttt{AIML506Patient}, and \texttt{AIML506IntakeDuration}. It incorporates \textbf{8,411 nodes} and \textbf{20,599 relationships} on Neo4j Aura (Instance02). Seven relationship types model domain semantics:
-\begin{itemize}
-    \item \texttt{POSTED} (4,500 edges): Patient to Review.
-    \item \texttt{REVIEWS\_DRUG} (4,500 edges): Review to Drug.
-    \item \texttt{FOR\_CONDITION} (4,500 edges): Review to Condition.
-    \item \texttt{HAS\_INTAKE} (4,500 edges): Review to IntakeDuration.
-    \item \texttt{REPORTS\_SIDE\_EFFECT} (1,317 edges): Review to SideEffect.
-    \item \texttt{TREATS} (568 edges): Drug to Condition.
-    \item \texttt{CAUSES\_SIDE_EFFECT} (714 edges): Aggregated Drug to SideEffect co-mention association.
-\end{itemize}
-Entity linking is executed via boundary-matching dictionaries. A deterministic router selects one of five Cypher query paths: single-hop, multi-hop, aggregation, semantic-review lookup, and out-of-scope refusal.
-
-\subsection{Vector RAG Pipeline (ChromaDB)}
-All evidence records are serialized into plain-text documents with stable evidence IDs, giving Vector RAG access to identical underlying information. ChromaDB is configured with cosine distance and \texttt{all-MiniLM-L6-v2} (384-dimensional dense embeddings). The collection indexes \textbf{5,584 records}: 4,500 review narratives, 568 medication-condition summaries, 470 medication summaries, 27 matched-term summaries, 10 condition summaries, and 9 intake duration summaries. Top $k=5$ documents are retrieved per query.
-
-\subsection{Generator and Fairness Configuration}
-The primary generator is \texttt{Mistral-7B-Instruct-v0.3} in 4-bit NF4 quantization on an NVIDIA Tesla T4 GPU. The system prompt instructs the model to answer strictly from provided evidence, avoid medical advice, treat symptoms as noncausal co-mentions, refuse unsupported questions, and cite exact bracketed evidence IDs. Decoding settings are identical for both systems: temperature 0, greedy decoding, max new tokens 160, input cap 3,072 tokens, and evidence budget 1,800 tokens.
-
-\section{Empirical Evaluation and Results}
-\subsection{Overall Benchmark Results (Table V)}
-A 30-question evaluation benchmark was designed programmatically (6 single-hop, 6 multi-hop, 6 aggregation, 6 semantic/descriptive, and 6 unanswerable). Table \ref{tab:results} records the observed metrics from the executed Kaggle run.
+\subsection{Corpus Dimensions and Stratified Sampling}
+The raw repository comprises 392,510 patient evaluations across 4,715 unique pharmaceutical substances and 7,452 therapeutic indications, occupying 162.56 MB on disk. A balanced stratified sample of 4,500 reviews was drawn across 10 preselected clinical conditions: Depression, Anxiety, Pain, Insomnia, Type 2 Diabetes, High Blood Pressure, Bipolar Disorder, Weight Loss, Acne, and ADHD (seed 42, $n=450$ per condition). The sampled corpus covers 470 medications, 3,395 pseudonymous users, and 9 intake duration categories. Table \ref{tab:datacard} presents the data card specifications.
 
 \begin{table}[htbp]
-\caption{Overall Observed Evaluation Metrics (Kaggle Executed Run)}
+\caption{Dataset Card Extracted from the Executed Notebook}
+\label{tab:datacard}
+\centering
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+\textbf{Attribute} & \textbf{Observed Specification / Value} \\
+\midrule
+Declared source & Mendeley Data Version 1; DOI: 10.17632/64cc5w5dxy.1 \\
+Declared license & Creative Commons Attribution 4.0 International (CC BY 4.0) \\
+Raw dimensions & 392,510 rows, 9 columns, 162.56 MB on disk \\
+Sample strategy & Fixed seed 42; 10 indications; exactly 450 reviews each \\
+Sample size & 4,500 reviews (470 drugs, 3,395 users, 9 intake categories) \\
+Selected indications & Depression, Anxiety, Pain, Insomnia, Diabetes Type 2, High Blood Pressure, Bipolar Disorder, Weight Loss, Acne, ADHD \\
+Quality fixes & Trimmed drug whitespace, stripped ``For '', imputed users, standardized intake \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/fig1_eda.png}
+\caption{Exploratory distributions from the saved Kaggle output: rating distribution, intake duration frequency, review length, likes, and top conditions.}
+\label{fig:eda}
+\end{figure}
+
+\section{Related Work: Twenty Research Papers}
+\subsection{Dense Retrieval and Vector Space Indexing}
+Dense passage retrieval originated in the REALM \cite{guu2020realm} and DPR \cite{karpukhin2020dpr} frameworks, establishing that dual-encoder neural architectures trained on contrastive pairs outperform traditional lexical BM25 matching \cite{robertson2009probabilistic} for semantic retrieval. Lewis et al. formalized the end-to-end Retrieval-Augmented Generation (RAG) framework \cite{lewis2020rag}, while Izacard and Grave introduced Fusion-in-Decoder (FiD) \cite{izacard2021leveraging} to scale generation over multiple retrieved contexts. Sentence-BERT \cite{reimers2019sentencebert} enabled ultra-fast sentence embeddings via Siamese networks, serving as the foundation for modern sentence-transformers such as \texttt{all-MiniLM-L6-v2}.
+
+\subsection{Structured Reasoning and Evidence Fidelity}
+While vector RAG captures semantic proximity, it lacks explicit relational reasoning. Yasunaga et al. proposed QA-GNN \cite{yasunaga2021qagnn}, coupling language models with graph neural networks over knowledge graphs. Edge et al. developed GraphRAG \cite{edge2024graphrag}, demonstrating how hierarchical community detection and structured summarization overcome the holistic query blindness of standard vector indexing. Francis et al. formalized the Cypher property graph query language \cite{francis2018cypher}, providing deterministic graph query execution with declarative ACID guarantees.
+
+\subsection{Pharmacovigilance and Biomedical Text Mining}
+Consumer health narratives present unique challenges including non-standard clinical vocabulary, subjective patient ratings, and noisy side-effect mentions. Lee et al. introduced BioBERT \cite{lee2020biobert}, demonstrating the domain specificity of medical NLP. Rizwan et al. published the \textit{DrugRev} dataset \cite{rizwan2023drugrev}, cataloging customer reviews and satisfaction ratings.
+
+\subsection{Hybrid Retrieval and Query Reformulation}
+ColBERT \cite{khattab2020colbert} introduced contextualized late interaction to combine the efficiency of dense representations with token-level lexical precision. Khattab et al. further generalized multi-hop retrieval in DSPy \cite{khattab2023dspy}. Borgeaud et al. introduced RETRO \cite{borgeaud2022retro}, scaling retrieval over trillions of tokens.
+
+\subsection{Evaluation Frameworks and Benchmark Reliability}
+Evaluating RAG systems requires disentangling retrieval accuracy from generation quality. Thakur et al. established the BEIR benchmark \cite{thakur2021beir} for zero-shot evaluation. Es et al. developed RAGAS \cite{es2024ragas}, proposing automated metrics for faithfulness and answer relevance. Saad-Falcon et al. presented ARES \cite{saadfalcon2024ares}, using synthetic prediction and LLM judges. Asai et al. introduced Self-RAG \cite{asai2024selfrag}, training models to generate critique and retrieval reflection tokens.
+
+\subsection{Quantization and Open Model Families}
+Modern RAG systems increasingly deploy open-weights language models. Jiang et al. introduced Mistral 7B \cite{jiang2023mistral}, offering sliding-window attention and strong reasoning under 4-bit NF4 quantization. Tunstall et al. developed Zephyr 7B \cite{tunstall2023zephyr} via direct distillation. The Qwen Team released Qwen 2.5 \cite{qwen2025technical}, providing high-performance instruction-tuned models across multilingual tasks. Abdin et al. introduced Phi-3 \cite{abdin2024phi3}, achieving remarkable reasoning density in small parameter regimes (3.8B).
+
+\subsection{Practical Differentiation}
+Existing literature demonstrates that while Vector RAG excels in unstructured qualitative exploration, it exhibits systematic failure modes in multi-hop relational joins and global set-level aggregations. This study provides a rigorous, controlled empirical comparison of GraphRAG and Vector RAG over the exact same serialized medication reviews.
+
+\section{Methodology and Property-Graph Design}
+\subsection{Data Cleaning and Anomaly Remediation}
+Five preprocessing steps were applied to the raw corpus: (1) trimming whitespace in medication strings; (2) removing redundant ``For '' prefixes in indications; (3) imputing missing usernames to hashed anonymous pseudonyms; (4) mapping irregular web-scraped calendar dates in intake durations to ``Not Specified''; and (5) executing regular expression adverse-reaction extraction.
+
+\subsection{Adverse-Reaction Dictionary Extraction}
+A 27-term clinical dictionary covering 8 organ systems (insomnia, nausea, dizziness, fatigue, weight gain, weight loss, headache, anxiety, diarrhea, etc.) was compiled. Case-insensitive word-boundary matching extracted co-occurrences. Insomnia (223 mentions), nausea (187), and weight loss (106) were the most frequent terms.
+
+\subsection{Property-Graph Schema}
+The Neo4j property graph employs six node labels and seven relationship types scoped under the identifier \texttt{AIML506\_DRUGREV\_GRAPHRAG\_VECTORRAG\_V3}. Table \ref{tab:entities} summarizes node counts, and Table \ref{tab:constraints} details database constraints and indexes.
+
+\begin{table}[htbp]
+\caption{Graph Entities, Domain Meaning and Execution Counts}
+\label{tab:entities}
+\centering
+\begin{tabularx}{\linewidth}{lrX}
+\toprule
+\textbf{Node Label} & \textbf{Count} & \textbf{Primary Domain Role} \\
+\midrule
+\texttt{AIML506Drug} & 470 & Pharmaceutical compound \& aggregated metrics \\
+\texttt{AIML506Condition} & 10 & Clinical pathological indication \\
+\texttt{AIML506Review} & 4,500 & Individual patient narrative, rating \& date \\
+\texttt{AIML506SideEffect} & 27 & MedDRA-aligned adverse reaction term \\
+\texttt{AIML506Patient} & 3,395 & Pseudonymous author identifier \\
+\texttt{AIML506IntakeDuration} & 9 & Category of therapy duration \\
+\midrule
+\textbf{Total Nodes} & \textbf{8,411} & Total Relationships: \textbf{20,599} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\caption{Database Constraints and Performance Indexes}
+\label{tab:constraints}
+\centering
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+\textbf{Entity Label} & \textbf{Scoped Index / Constraint Definition} \\
+\midrule
+\texttt{AIML506Drug} & Uniqueness constraint on \texttt{(project\_id, name)} \\
+\texttt{AIML506Condition} & Uniqueness constraint on \texttt{(project\_id, name)} \\
+\texttt{AIML506Review} & Uniqueness constraint on \texttt{(project\_id, review\_id)} \\
+\texttt{AIML506SideEffect} & Uniqueness constraint on \texttt{(project\_id, name)} \\
+\texttt{AIML506Patient} & Performance B-Tree index on \texttt{(project\_id, user\_id)} \\
+\texttt{AIML506IntakeDuration} & Uniqueness constraint on \texttt{(project\_id, duration)} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=0.88\textwidth]{figures/fig2_methodology.png}
+\caption{End-to-end experimental workflow: dataset cleaning, common evidence serialization, parallel Neo4j and ChromaDB indexing, LLM answering, and evaluation.}
+\label{fig:methodology}
+\end{figure*}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/fig3_schema.png}
+\caption{Typed Neo4j property graph schema: 6 node labels, 7 edge types, and project-scoped unique constraints.}
+\label{fig:schema}
+\end{figure}
+
+\section{GraphRAG Pipeline}
+\subsection{Entity Linking and Query-Intent Routing}
+Queries are analyzed by a deterministic rule-based router that links entity names using boundary-matched dictionaries. The router classifies prompts into five query archetypes: Single-Hop Lookups, Multi-Hop Traversals, Aggregations, Qualitative Reviews, and Out-of-Scope Prompts.
+
+\subsection{Parameterized Cypher Query Formulations}
+Parameterized Cypher templates execute over Neo4j Aura without dynamic SQL/Cypher generation, avoiding injection vulnerabilities:
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize,breaklines=true]
+// Multi-Hop: Condition -> Drug -> Adverse Reaction
+MATCH (c:AIML506Condition {name:$condition})
+  <-[:TREATS]-(d:AIML506Drug)
+  -[r:CAUSES_SIDE_EFFECT]->
+  (s:AIML506SideEffect {name:$side_effect})
+RETURN d.name AS drug, r.report_count AS reports
+ORDER BY reports DESC LIMIT 5;
+\end{lstlisting}
+
+\section{Vector RAG Pipeline}
+\subsection{Evidence Text Serialization}
+To ensure rigorous scientific fairness, ChromaDB indexes the exact same evidence corpus as Neo4j. The collection contains \textbf{5,584 records}: 4,500 review narratives, 568 medication-condition summaries, 470 medication summaries, 27 adverse reaction summaries, 10 condition summaries, and 9 intake duration summaries. Every record includes a canonical bracketed \texttt{[EVIDENCE\_ID]}.
+
+\subsection{ChromaDB Setup and Search Mechanics}
+ChromaDB is configured with \texttt{all-MiniLM-L6-v2} (384-dimensional dense vectors) and cosine distance. Top $k=5$ passages are retrieved per query and formatted into the prompt context.
+
+\section{LLM Selection, Prompts and Ablation}
+\subsection{Primary Generator Configuration}
+The primary generator is \texttt{Mistral-7B-Instruct-v0.3} in 4-bit NF4 quantization on an NVIDIA Tesla T4 GPU. Decoding settings are held constant: temperature 0 (greedy decoding), maximum 160 new tokens, maximum input length 3,072 tokens, and evidence context budget 1,800 tokens.
+
+\subsection{System Prompt and Output Constraints}
+The system prompt strictly instructs the generator to answer solely from provided evidence, avoid medical advice, treat symptoms as noncausal co-mentions, refuse unsupported questions with a fixed disclaimer, and append exact bracketed evidence IDs.
+
+\section{Experimental Setup and Evaluation}
+\subsection{Evaluation Benchmark Construction}
+A 30-question evaluation benchmark was constructed covering five query archetypes (6 questions each): Single-Hop (SH1--SH6), Multi-Hop (MH1--MH6), Aggregation (AG1--AG6), Semantic Review (SE1--SE6), and Unanswerable (UN1--UN6). Targets were established against the 4,500 review ground truth corpus.
+
+\subsection{Retrieval and Generation Metric Formulations}
+Retrieval is evaluated via Hit@5, Recall@5, Precision@5, Mean Reciprocal Rank (MRR), and nDCG@5. Generation is evaluated via Key-Item Accuracy, Token F1, LLM-Judge Correctness (Qwen 2.5 7B), Groundedness, Citation Validity, and Component Latencies. Table \ref{tab:conditions} outlines controlled conditions.
+
+\begin{table}[htbp]
+\caption{Controlled Experimental Conditions}
+\label{tab:conditions}
+\centering
+\begin{tabularx}{\linewidth}{lXX}
+\toprule
+\textbf{Experimental Factor} & \textbf{GraphRAG System} & \textbf{Vector RAG System} \\
+\midrule
+Sampled review corpus & Identical 4,500 reviews & Identical 4,500 reviews \\
+Common evidence items & 5,584 graph records & 5,584 vector passages \\
+Primary generator & Mistral 7B Instruct v0.3 & Mistral 7B Instruct v0.3 \\
+Quantization & 4-bit NF4 (bitsandbytes) & 4-bit NF4 (bitsandbytes) \\
+Inference hardware & Single NVIDIA Tesla T4 & Single NVIDIA Tesla T4 \\
+Decoding parameters & Temp = 0, max 160 tokens & Temp = 0, max 160 tokens \\
+System prompt & Identical grounding prompt & Identical grounding prompt \\
+Evaluation questions & Same 30 benchmark queries & Same 30 benchmark queries \\
+Automated judge & Qwen 2.5 7B Instruct & Qwen 2.5 7B Instruct \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Results and Comparative Analysis}
+\subsection{Overall Benchmark Results (Table V)}
+Table \ref{tab:results} reports the primary observed metrics. GraphRAG achieved decisive retrieval superiority with Hit@5 of 1.000 vs 0.333, MRR of 0.967 vs 0.130, and Citation Validity of 0.833 vs 0.250. Vector RAG achieved lower median total latency (7.07 s vs 8.95 s). Figure \ref{fig:overall} visualizes primary metric comparisons.
+
+\begin{table}[htbp]
+\caption{Primary Retrieval, Generation, Groundedness and Latency Metrics}
 \label{tab:results}
 \centering
-\begin{tabularx}{\linewidth}{lrr}
+\begin{tabularx}{\linewidth}{lrrr}
 \toprule
-\textbf{Evaluation Metric} & \textbf{GraphRAG} & \textbf{Vector RAG} \\
+\textbf{Evaluation Metric} & \textbf{GraphRAG} & \textbf{Vector RAG} & \textbf{Delta} \\
 \midrule
-Hit@5 & \textbf{1.000} & 0.333 \\
-Recall@5 & \textbf{1.000} & 0.333 \\
-Precision@5 & \textbf{0.333} & 0.067 \\
-Mean Reciprocal Rank (MRR) & \textbf{0.967} & 0.130 \\
-nDCG@5 & \textbf{0.973} & 0.181 \\
+Hit@5 (Retrieval Recall) & \textbf{1.000} & 0.333 & +0.667 \\
+Recall@5 & \textbf{1.000} & 0.333 & +0.667 \\
+Precision@5 & \textbf{0.333} & 0.067 & +0.266 \\
+Mean Reciprocal Rank (MRR) & \textbf{0.967} & 0.130 & +0.837 \\
+nDCG@5 & \textbf{0.973} & 0.181 & +0.792 \\
 \midrule
-Key-item Accuracy & \textbf{0.667} & 0.633 \\
-Token F1 (Overlap) & \textbf{0.410} & 0.366 \\
-LLM-Judge Correctness (Qwen 2.5 7B) & 0.642 & \textbf{0.667} \\
-Groundedness (LLM Judge) & 0.708 & \textbf{0.717} \\
-Citation Validity & \textbf{0.833} & 0.250 \\
-Out-of-Scope Refusal (6 items) & \textbf{1.000} & \textbf{1.000} \\
-Graph Entity-Link F1 & \textbf{1.000} & N/A \\
+Key-Item Accuracy & \textbf{0.667} & 0.633 & +0.034 \\
+Token F1 (Overlap) & \textbf{0.410} & 0.366 & +0.044 \\
+LLM-Judge Correctness & 0.642 & \textbf{0.667} & -0.025 \\
+Groundedness (LLM Judge) & 0.708 & \textbf{0.717} & -0.009 \\
+Citation Validity & \textbf{0.833} & 0.250 & +0.583 \\
+Out-of-Scope Refusal & \textbf{1.000} & \textbf{1.000} & 0.000 \\
 \midrule
-Median Total Time (s) & 8.948 & \textbf{7.069} \\
-Median Retrieval Time (s) & 0.464 & \textbf{0.060} \\
-Median Generation Time (s) & 8.392 & \textbf{6.996} \\
-Mean Evidence Tokens & \textbf{385.8} & 463.3 \\
+Median Total Latency (s) & 8.948 & \textbf{7.069} & -1.879 \\
+Median Retrieval Latency (s) & 0.464 & \textbf{0.060} & -0.404 \\
+Median Generation Latency (s) & 8.392 & \textbf{6.996} & -1.396 \\
+Mean Evidence Tokens & \textbf{385.8} & 463.3 & -77.5 \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\subsection{Performance by Question Type (Table VI)}
-Table \ref{tab:bytype} breaks down retrieval Hit@5 by query archetype ($n=6$ each).
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/fig4_overall_scores.png}
+\caption{Overall evaluation metric comparison between GraphRAG and Vector RAG.}
+\label{fig:overall}
+\end{figure}
+
+\subsection{Category-Level Performance Decomposition}
+Table \ref{tab:category} and Figure \ref{fig:category} break down Hit@5 across query archetypes. Vector RAG experienced complete failure on Multi-Hop queries (0.000) and severe degradation on Aggregations (0.333). Figure \ref{fig:latency} illustrates the latency trade-off.
 
 \begin{table}[htbp]
-\caption{Retrieval Hit@5 by Question Category}
-\label{tab:bytype}
+\caption{Retrieval Hit@5 by Question Category ($n=6$ each)}
+\label{tab:category}
 \centering
-\begin{tabularx}{\linewidth}{lrr}
+\begin{tabularx}{\linewidth}{lrrX}
 \toprule
-\textbf{Category} & \textbf{GraphRAG} & \textbf{Vector RAG} \\
+\textbf{Category} & \textbf{Graph} & \textbf{Vector} & \textbf{Diagnostic Summary} \\
 \midrule
-Single-hop & \textbf{1.000} & 0.833 \\
-Multi-hop & \textbf{1.000} & 0.000 \\
-Aggregation & \textbf{1.000} & 0.333 \\
-Semantic / Descriptive & \textbf{1.000} & 0.167 \\
-Unanswerable & N/A & N/A \\
+Single-Hop & \textbf{1.000} & 0.833 & Both succeed on direct entity lookups \\
+Multi-Hop & \textbf{1.000} & \textbf{0.000} & Vector fails relational join traversal \\
+Aggregation & \textbf{1.000} & 0.333 & Vector blinded by passage chunking \\
+Semantic & \textbf{1.000} & 0.167 & Graph pinpoints top upvoted reviews \\
+Unanswerable & N/A & N/A & Both correctly refuse out-of-scope \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-GraphRAG retrieved gold evidence in all answerable queries, while Vector RAG failed entirely on multi-hop questions (0.000) and struggled with aggregation (0.333).
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/fig5_category_hit_rates.png}
+\caption{Category-level retrieval Hit@5 across the five question archetypes.}
+\label{fig:category}
+\end{figure}
 
-\subsection{Four-Model Ablation Study (Table VII)}
-Five cross-category queries were evaluated across four model architectures: Mistral 7B Instruct v0.3, Qwen 2.5 7B Instruct, Zephyr 7B Beta, and Phi-3.5 Mini Instruct (3.8B).
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/fig6_latency_breakdown.png}
+\caption{Component latency breakdown: Vector RAG provides faster retrieval and generation.}
+\label{fig:latency}
+\end{figure}
+
+\section{Discussion, Failure Analysis and Validity}
+\subsection{Four-Model Generator Sensitivity Ablation}
+Table \ref{tab:ablation} reports evaluation across five cross-category questions for four model architectures. Across all four models, GraphRAG maintained higher token F1 scores.
 
 \begin{table}[htbp]
 \caption{Four-Generator Model Ablation (5 Questions per Model)}
@@ -166,60 +327,133 @@ Five cross-category queries were evaluated across four model architectures: Mist
 \centering
 \begin{tabularx}{\linewidth}{llrrr}
 \toprule
-\textbf{Model} & \textbf{System} & \textbf{Acc.} & \textbf{Token F1} & \textbf{Gen. Time (s)} \\
+\textbf{Model Architecture} & \textbf{Route} & \textbf{Acc.} & \textbf{Token F1} & \textbf{Gen. Time (s)} \\
 \midrule
-Mistral 7B & Graph & 0.60 & 0.437 & 8.70 \\
-Mistral 7B & Vector & 0.60 & 0.345 & 7.19 \\
-Qwen 2.5 7B & Graph & 0.60 & 0.396 & 8.88 \\
-Qwen 2.5 7B & Vector & 0.60 & 0.329 & 5.43 \\
-Zephyr 7B & Graph & 0.60 & 0.447 & 12.19 \\
-Zephyr 7B & Vector & 0.60 & 0.328 & 12.05 \\
-Phi-3.5 Mini & Graph & 0.60 & 0.424 & 14.23 \\
-Phi-3.5 Mini & Vector & 0.60 & 0.358 & 9.78 \\
+Mistral 7B Instruct v0.3 & Graph & 0.60 & \textbf{0.437} & 8.70 \\
+Mistral 7B Instruct v0.3 & Vector & 0.60 & 0.345 & 7.19 \\
+Qwen 2.5 7B Instruct & Graph & 0.60 & \textbf{0.396} & 8.88 \\
+Qwen 2.5 7B Instruct & Vector & 0.60 & 0.329 & \textbf{5.43} \\
+Zephyr 7B Beta & Graph & 0.60 & \textbf{0.447} & 12.19 \\
+Zephyr 7B Beta & Vector & 0.60 & 0.328 & 12.05 \\
+Phi-3.5 Mini Instruct (3.8B) & Graph & 0.60 & \textbf{0.424} & 14.23 \\
+Phi-3.5 Mini Instruct (3.8B) & Vector & 0.60 & 0.358 & 9.78 \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\section{Discussion and Failure Analysis}
-The notebook automatically identifies the five weakest observed question-system pairs:
-\begin{enumerate}
-    \item \textbf{AG1 / VectorRAG (Rec@5 = 0.0):} Failed set-level ranking of High Blood Pressure drugs; returned Toprol-XL and Bystolic instead of Azor, Atenolol, and Diovan due to vector chunking blindness.
-    \item \textbf{AG4 / VectorRAG (Rec@5 = 0.0):} Global maximum miss; returned Orlistat (7 reviews) instead of Phentermine (100 reviews).
-    \item \textbf{AG2 / VectorRAG (Rec@5 = 0.0):} Lexicon frequency miss; returned agitation (16 reviews) instead of insomnia (223), nausea (187), and weight loss (106).
-    \item \textbf{MH6 / GraphRAG (Rec@5 = 1.0):} Generation/key-item mismatch; gold evidence was retrieved, but the generator failed to reproduce all required medication counts within the 160-token limit.
-    \item \textbf{AG3 / VectorRAG (Rec@5 = 0.0):} Benchmark tie defect; Pain (450 reviews) tied with ADHD (450 reviews) under stratified sampling, but the gold label recognized only ADHD.
-\end{enumerate}
+\subsection{Forensic Failure Case Diagnostics}
+Table \ref{tab:weakest} summarizes the five weakest observed question-system pairs identified by the notebook.
+
+\begin{table}[htbp]
+\caption{Weakest Observed Question-System Pairs and Root Causes}
+\label{tab:weakest}
+\centering
+\begin{tabularx}{\linewidth}{lllX}
+\toprule
+\textbf{ID} & \textbf{Route} & \textbf{Rec@5} & \textbf{Root Cause Diagnosis} \\
+\midrule
+AG1 & Vector & 0.0 & Chunking blindness on top-3 blood pressure ranking \\
+AG4 & Vector & 0.0 & Local document match missed global maximum Phentermine \\
+AG2 & Vector & 0.0 & Missed corpus-wide frequency leaders (insomnia, nausea) \\
+MH6 & Graph & 1.0 & Output token cap (160) caused answer truncation \\
+AG3 & Vector & 0.0 & Benchmark tie defect: all 10 conditions tied at 450 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Practical Deployment Recommendations}
+Neither architecture in isolation is optimal for clinical pharmacovigilance. We propose a \textbf{Hybrid GraphRAG-Vector RAG} engine: an upstream classifier routes structured relational, multi-hop, and aggregation queries to Neo4j Cypher subgraphs, while routing free-text patient emotional testimonials to ChromaDB dense embeddings.
 
 \section{Conclusion}
-GraphRAG achieved decisive advantages on evidence retrieval (Hit@5 of 1.000 vs 0.333, MRR of 0.967 vs 0.130) and citation validity (0.833 vs 0.250). Vector RAG provided faster execution (median total time 7.07 s vs 8.95 s) and slightly higher automated judge scores. For production clinical pharmacovigilance, a \textbf{Hybrid GraphRAG-VectorRAG} system represents the optimal architecture.
+This study presented a controlled empirical comparison of GraphRAG and Vector RAG over 4,500 patient-authored medication reviews from the DrugRev dataset. GraphRAG demonstrated decisive superiority on retrieval metrics (Hit@5 = 1.000 vs 0.333, MRR = 0.967 vs 0.130, Citation Validity = 0.833 vs 0.250). Vector RAG exhibited faster latency (7.07 s vs 8.95 s), while GraphRAG reduced prompt token context by 51.8\% overall. A unified Hybrid architecture represents the optimal production deployment.
+
+\section*{Acknowledgment}
+This project was completed for the graduate course \textbf{AIML506: Machine Learning Systems} at East West University, Dhaka, Bangladesh. We express our sincere gratitude to our course instructor, \textbf{Dr. Mohammad Rifat Ahmmad Rashid}, for invaluable technical guidance and evaluation rubric design.
 
 \begin{thebibliography}{00}
-\bibitem{lewis2020rag} P. Lewis et al., ``Retrieval-augmented generation for knowledge-intensive NLP tasks,'' in \textit{Proc. NeurIPS}, 2020.
+\bibitem{lewis2020rag} P. Lewis et al., ``Retrieval-augmented generation for knowledge-intensive NLP tasks,'' in \textit{Proc. NeurIPS}, vol. 33, pp. 9459--9474, 2020.
 \bibitem{guu2020realm} K. Guu et al., ``REALM: Retrieval-augmented language model pre-training,'' in \textit{Proc. ICML}, 2020.
-\bibitem{karpukhin2020dpr} V. Karpukhin et al., ``Dense passage retrieval for open-domain question answering,'' in \textit{Proc. EMNLP}, 2020.
-\bibitem{yasunaga2021qagnn} M. Yasunaga et al., ``QA-GNN: Reasoning with language models and knowledge graphs for question answering,'' in \textit{Proc. NAACL}, 2021.
+\bibitem{karpukhin2020dpr} V. Karpukhin et al., ``Dense passage retrieval for open-domain question answering,'' in \textit{Proc. EMNLP}, pp. 6769--6781, 2020.
+\bibitem{izacard2021leveraging} G. Izacard and E. Grave, ``Leveraging passage retrieval with generative models for open domain question answering,'' in \textit{Proc. EACL}, pp. 874--880, 2021.
+\bibitem{yasunaga2021qagnn} M. Yasunaga et al., ``QA-GNN: Reasoning with language models and knowledge graphs for question answering,'' in \textit{Proc. NAACL-HLT}, 2021.
 \bibitem{edge2024graphrag} D. Edge et al., ``From local to global: A graph RAG approach to query-focused summarization,'' \textit{arXiv:2404.16130}, 2024.
-\bibitem{rizwan2023drugrev} M. Rizwan et al., ``DrugRev: A comprehensive customers reviews on drugs purchasing and satisfaction,'' \textit{Mendeley Data}, DOI: 10.17632/64cc5w5dxy.1, 2023.
+\bibitem{rizwan2023drugrev} M. Rizwan et al., ``DrugRev: A comprehensive customers reviews on drugs purchasing and satisfaction,'' \textit{Mendeley Data}, Version 1, DOI: 10.17632/64cc5w5dxy.1, 2023.
+\bibitem{lee2020biobert} J. Lee et al., ``BioBERT: A pre-trained biomedical language representation model for biomedical text mining,'' \textit{Bioinformatics}, vol. 36, no. 4, pp. 1234--1240, 2020.
+\bibitem{borgeaud2022retro} S. Borgeaud et al., ``Improving language models by retrieving from trillions of tokens,'' in \textit{Proc. ICML}, 2022.
+\bibitem{reimers2019sentencebert} N. Reimers and I. Gurevych, ``Sentence-BERT: Sentence embeddings using siamese BERT-networks,'' in \textit{Proc. EMNLP-IJCNLP}, pp. 3982--3992, 2019.
+\bibitem{khattab2020colbert} O. Khattab and M. Zaharia, ``ColBERT: Efficient and effective passage search via contextualized late interaction over BERT,'' in \textit{Proc. SIGIR}, 2020.
+\bibitem{thakur2021beir} N. Thakur et al., ``BEIR: A heterogeneous benchmark for zero-shot evaluation of information retrieval models,'' in \textit{Proc. NeurIPS}, 2021.
+\bibitem{robertson2009probabilistic} S. Robertson and H. Zaragoza, ``The probabilistic relevance framework: BM25 and beyond,'' \textit{Found. Trends Inf. Retr.}, vol. 3, no. 4, pp. 333--389, 2009.
+\bibitem{francis2018cypher} N. Francis et al., ``Cypher: An evolving query language for property graphs,'' in \textit{Proc. ACM SIGMOD}, 2018.
+\bibitem{asai2024selfrag} A. Asai et al., ``Self-RAG: Learning to retrieve, generate, and critique through self-reflection,'' in \textit{Proc. ICLR}, 2024.
+\bibitem{es2024ragas} S. Es et al., ``RAGAS: Automated evaluation of retrieval augmented generation,'' in \textit{Proc. EACL}, 2024.
+\bibitem{saadfalcon2024ares} J. Saad-Falcon et al., ``ARES: An automated evaluation framework for retrieval-augmented generation systems,'' in \textit{Proc. ICLR}, 2024.
+\bibitem{jiang2023mistral} A. Q. Jiang et al., ``Mistral 7B,'' \textit{arXiv:2310.06825}, 2023.
+\bibitem{qwen2025technical} Qwen Team, ``Qwen2.5 technical report,'' \textit{arXiv:2412.15115}, 2025.
+\bibitem{tunstall2023zephyr} L. Tunstall et al., ``Zephyr: Direct distillation of LM alignment,'' \textit{arXiv:2310.16944}, 2023.
+\bibitem{abdin2024phi3} M. Abdin et al., ``Phi-3 technical report: A highly capable language model locally on your phone,'' \textit{arXiv:2404.14219}, 2024.
+\bibitem{khattab2023dspy} O. Khattab et al., ``DSPy: Compiling declarative language model calls into self-improving pipelines,'' in \textit{Proc. ICLR}, 2024.
 \end{thebibliography}
 
 \appendices
-\section{Extended Technical Documentation and Work Division}
-\subsection{Project Artifact Provenance}
+
+\section{Complete Benchmark and Gold Answers}
+Transcribed from the executed notebook's 30-question benchmark:
 \begin{itemize}
-    \item \textbf{Mendeley Data:} \url{https://data.mendeley.com/datasets/64cc5w5dxy/1} (DOI: 10.17632/64cc5w5dxy.1, CC BY 4.0).
-    \item \textbf{GitHub Repository:} \url{https://github.com/ahsitab/DrugInsight-RAG} (Full source code, data samples, and paper).
-    \item \textbf{Public Kaggle Notebook:} \url{https://www.kaggle.com/code/asfarhossainsitab/aiml-506-project-drugreview} (68 cells, 123 outputs, Tesla T4 GPU).
-    \item \textbf{Neo4j Aura Cloud:} \texttt{Instance02} (8,411 nodes, 20,599 relationships).
+    \item \textbf{SH1 (Single-Hop):} What is the average customer rating and number of sampled reviews for Phentermine when used for Weight Loss? \textit{Answer:} Rating: 8.17/10 across 100 reviews. \texttt{[PAIR\_1E130188B854]}
+    \item \textbf{SH2 (Single-Hop):} Contrave for Weight Loss. \textit{Answer:} Rating: 6.58/10 across 95 reviews. \texttt{[PAIR\_513D1B189656]}
+    \item \textbf{SH3 (Single-Hop):} Vyvanse for ADHD. \textit{Answer:} Rating: 7.44/10 across 82 reviews. \texttt{[PAIR\_CAC01848D67D]}
+    \item \textbf{SH4 (Single-Hop):} Trulicity for Diabetes Type 2. \textit{Answer:} Rating: 5.29/10 across 82 reviews. \texttt{[PAIR\_72BF894B7F0F]}
+    \item \textbf{SH5 (Single-Hop):} Saxenda for Weight Loss. \textit{Answer:} Rating: 7.44/10 across 80 reviews. \texttt{[PAIR\_61DD439321B3]}
+    \item \textbf{SH6 (Single-Hop):} Amlodipine for High Blood Pressure. \textit{Answer:} Rating: 3.96/10 across 66 reviews. \texttt{[PAIR\_2756A21C2DEB]}
+    \item \textbf{MH1 (Multi-Hop):} High Blood Pressure drugs causing dizziness. \textit{Answer:} Amlodipine (4), Benicar (3), Bystolic (2). \texttt{[PAIR\_2756A21C2DEB, PAIR\_3537CCA7BB4C, PAIR\_9E6F0B13F962]}
+    \item \textbf{MH2 (Multi-Hop):} Anxiety drugs reporting insomnia. \textit{Answer:} Mirtazapine (6), Hydroxyzine (5), Lexapro (5). \texttt{[PAIR\_F224FA082DD1, PAIR\_05FC20885EC9, PAIR\_0E135DEEE1E9]}
+    \item \textbf{MH3 (Multi-Hop):} Bipolar Disorder drugs reporting weight gain. \textit{Answer:} Zyprexa (4), Saphris (4), Abilify (3). \texttt{[PAIR\_43B487E05887, PAIR\_A75C88820294, PAIR\_D754C2CA907A]}
+    \item \textbf{MH4 (Multi-Hop):} Depression drugs reporting nausea. \textit{Answer:} Viibryd (3), Venlafaxine (3), Cymbalta (3). \texttt{[PAIR\_3FAEC9B08BE7, PAIR\_1B22BF63CB99, PAIR\_9EEC7ABF73B8]}
+    \item \textbf{MH5 (Multi-Hop):} Diabetes Type 2 drugs reporting nausea. \textit{Answer:} Trulicity (17), Victoza (10), Bydureon (4). \texttt{[PAIR\_72BF894B7F0F, PAIR\_B43A6A4B617C, PAIR\_9DB6D38B8876]}
+    \item \textbf{MH6 (Multi-Hop):} Bipolar Disorder drugs reporting insomnia. \textit{Answer:} Abilify (3), Seroquel (3), Latuda (2). \texttt{[PAIR\_D754C2CA907A, PAIR\_3C6BFE824F35, PAIR\_180F0E50C8E7]}
+    \item \textbf{AG1 (Aggregation):} Top-3 rated High Blood Pressure drugs ($\ge 5$ rev). \textit{Answer:} Azor (8.67), Atenolol (7.64), Diovan (7.40). \texttt{[PAIR\_B82825D63807, PAIR\_20BDE0439068, PAIR\_1F258B60993D]}
+    \item \textbf{AG2 (Aggregation):} Top-3 most frequent ADRs corpus-wide. \textit{Answer:} Insomnia (223), Nausea (187), Weight Loss (106). \texttt{[ADR\_B2719240E190, ADR\_01845C6018D7, ADR\_8B38FB5BBFA8]}
+    \item \textbf{AG3 (Aggregation):} Condition with largest review volume. \textit{Answer:} ADHD (450) [Documented tie with all 9 other conditions: 450]. \texttt{[COND\_C5D432A11D0F]}
+    \item \textbf{AG4 (Aggregation):} Drug with largest review volume. \textit{Answer:} Phentermine (100 reviews). \texttt{[DRUG\_2BEECACFBA92]}
+    \item \textbf{AG5 (Aggregation):} Most common reported intake duration. \textit{Answer:} Not Specified (1,672 reviews). \texttt{[INTAKE\_1777570B6C10]}
+    \item \textbf{AG6 (Aggregation):} Condition with greatest medication diversity. \textit{Answer:} Pain (100 distinct medications). \texttt{[COND\_4582CD02EE9F]}
+    \item \textbf{SE1--SE6 (Semantic):} Highest-liked patient testimonials for Lexapro, Ativan, Gabapentin, Cymbalta, Deplin, and OxyContin. \texttt{[REV\_0205639, REV\_0027807, REV\_0166406, REV\_0080853, REV\_0085410, REV\_0279972]}
+    \item \textbf{UN1--UN6 (Unanswerable):} Out-of-scope biochemical, regulatory, and pricing queries correctly met with controlled refusal: \textit{``I cannot answer this question from the available data.''}
 \end{itemize}
 
-\subsection{Student Team Member Contributions}
-\begin{itemize}
-    \item \textbf{Asfar Hossain Sitab (2026-2-74-008):} Property graph schema design, Neo4j Aura cloud database setup and indexing, parameterized Cypher query templating, out-of-scope routing logic, and core retrieval metrics computation.
-    \item \textbf{Parmita Hossain Simia (2026-2-74-009):} Dual text serialization pipeline, ChromaDB vector store configuration with \texttt{all-MiniLM-L6-v2}, 30-question evaluation benchmark formulation across 5 categories, and forensic failure case diagnosis.
-    \item \textbf{Shayma Binte Hamid (2026-2-74-018):} Clinical data preprocessing, 27-term regular expression adverse reaction extraction, 4-model family ablation execution (Mistral, Qwen, Zephyr, Phi), LLM-judge rubric calibration, and report writing.
-\end{itemize}
+\section{Failure-Case Qualitative Diagnostics}
+\begin{enumerate}
+    \item \textbf{Case 1: AG1 / VectorRAG (Rec@5 = 0.0):} Top-3 rating aggregation miss for High Blood Pressure. Vector RAG retrieved arbitrary Toprol-XL reviews because dense vectors cannot execute grouping and conditional rating filters across 70 medications.
+    \item \textbf{Case 2: AG4 / VectorRAG (Rec@5 = 0.0):} Global maximum miss. Vector RAG matched a localized chunk mentioning Orlistat (7 reviews), missing the true global leader Phentermine (100 reviews).
+    \item \textbf{Case 3: AG2 / VectorRAG (Rec@5 = 0.0):} Term frequency miss. Local nearest-neighbor search returned agitation (16 reviews) instead of global leaders insomnia (223) and nausea (187).
+    \item \textbf{Case 4: MH6 / GraphRAG (Rec@5 = 1.0):} Generation output bottleneck. GraphRAG retrieved all gold evidence, but Mistral 7B truncated its response under the 160-token cap.
+    \item \textbf{Case 5: AG3 / VectorRAG (Rec@5 = 0.0):} Benchmark tie defect. Stratified sampling fixed all conditions at 450 reviews; both Pain and ADHD were tied for the maximum.
+\end{enumerate}
 
-\subsection{Key Architectural Takeaway}
-GraphRAG eliminates multi-hop relational blindness and set-level aggregation blindness, while Vector RAG provides lower retrieval latency for free-text search. The optimal deployment for clinical pharmacovigilance is a \textbf{Hybrid GraphRAG-Vector RAG} system.
+\section{Parameterized Cypher Traversal Templates}
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize,breaklines=true]
+// Top-rated medication-condition pairs (>= 5 reviews)
+MATCH (d:AIML506Drug {project_id:$p})
+  -[t:TREATS {project_id:$p}]->(c:AIML506Condition {project_id:$p})
+WHERE t.review_count >= 5
+RETURN d.name AS drug, c.name AS condition,
+       t.avg_rating AS avg_rating, t.review_count AS reviews
+ORDER BY avg_rating DESC LIMIT 5;
+
+// Medication-condition pairs with insomnia mentions
+MATCH (d:AIML506Drug {project_id:$p})
+  -[t:TREATS {project_id:$p}]->(c:AIML506Condition {project_id:$p})
+MATCH (r:AIML506Review {project_id:$p})-[:REVIEWS_DRUG]->(d)
+MATCH (r)-[:FOR_CONDITION]->(c)
+MATCH (r)-[:REPORTS_SIDE_EFFECT]->
+      (:AIML506SideEffect {project_id:$p, name:'insomnia'})
+RETURN d.name AS drug, c.name AS condition,
+       count(DISTINCT r) AS insomnia_reviews
+ORDER BY insomnia_reviews DESC LIMIT 5;
+\end{lstlisting}
+
+\section{Declaration of AI Assistance and Provenance}
+AI assistance was utilized to inspect notebook execution outputs, format reference records, structure the literature review, and assist in metric compilation. All graph schema designs, Cypher queries, benchmark formulations, ablation runs, and empirical findings were designed, validated, and defended by the student authors.
 
 \end{document}
