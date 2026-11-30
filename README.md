@@ -6,10 +6,12 @@
 **Authors:**
 - **Asfar Hossain Sitab** (Student ID: `2026-2-74-008`)
 - **Parmita Hossain Simia** (Student ID: `2026-2-74-009`)
+- **Shayma Binte Hamid** (Student ID: `2026-2-74-018`)
 
+🔗 **Dataset (Mendeley Data):** [https://data.mendeley.com/datasets/64cc5w5dxy/1](https://data.mendeley.com/datasets/64cc5w5dxy/1) (DOI: `10.17632/64cc5w5dxy.1`)  
 🔗 **Public Kaggle Notebook:** [https://www.kaggle.com/code/asfarhossainsitab/aiml-506-project-drugreview](https://www.kaggle.com/code/asfarhossainsitab/aiml-506-project-drugreview)  
 🔗 **GitHub Repository:** [https://github.com/ahsitab/DrugInsight-RAG](https://github.com/ahsitab/DrugInsight-RAG)  
-📄 **Academic Report (PDF):** [`AIML506_GraphRAG_vs_VectorRAG.pdf`](AIML506_GraphRAG_vs_VectorRAG.pdf) (15-Page IEEE Conference Paper)
+📄 **Academic Report (PDF):** [`AIML506_GraphRAG_vs_VectorRAG.pdf`](AIML506_GraphRAG_vs_VectorRAG.pdf) (16-Page IEEE Conference Paper)
 
 ---
 
@@ -153,7 +155,14 @@ DrugInsight-RAG/
 
 ---
 
-## 👥 Authors
-- **Asfar Hossain Sitab** — Student ID: `2026-2-74-008` — Department of CSE, East West University, Dhaka, Bangladesh
-- **Parmita Hossain Simia** — Student ID: `2026-2-74-009` — Department of CSE, East West University, Dhaka, Bangladesh
-- **Course:** AIML506 — Machine Learning Systems (Instructor: Dr. Mohammad Rifat Ahmmad Rashid)
+## 👥 Authors & Individual Technical Contributions
+
+| Student Name | Student ID | Primary Engineering & Research Responsibilities |
+| :--- | :---: | :--- |
+| **Asfar Hossain Sitab** | `2026-2-74-008` | **Knowledge Graph & Query Engine:** Graph schema design (6 node labels, 7 edge types), Neo4j Aura cloud instance setup, constraint indexing, parameterized Cypher query templating for Single-hop, Multi-hop, and Aggregations, deterministic query routing, out-of-scope refusal gate, and retrieval metrics (Hit@5, MRR, nDCG, context token length). |
+| **Parmita Hossain Simia** | `2026-2-74-009` | **Vector RAG & Evaluation Benchmark:** Dual serialization strategy for ChromaDB (568 medication-condition, 470 medication, 27 ADR summaries, and 4,500 review testimonials = 5,584 total records), ONNX `all-MiniLM-L6-v2` embedding configuration, authoring of the 30-question benchmark across all 5 Table 1 archetypes, and forensic error root-cause diagnostics on Vector RAG chunking blindness. |
+| **Shayma Binte Hamid** | `2026-2-74-018` | **Data Engineering, ADR Lexicon & Model Ablation:** Raw dataset cleaning (392k rows), whitespace trimming, indication normalization, balanced stratified 4,500-review sampling across 10 conditions, MedDRA-aligned 27-term regular expression adverse reaction extraction engine across 8 organ systems, 4-model family ablation execution (Mistral, Qwen, Zephyr, Phi), and Qwen 2.5 7B LLM-judge calibration. |
+
+- **Institution:** Department of Computer Science and Engineering, East West University, Dhaka, Bangladesh
+- **Course:** AIML506 — Machine Learning Systems (Fall 2026)
+- **Instructor:** Dr. Mohammad Rifat Ahmmad Rashid (Submission Deadline: 4 December 2026)

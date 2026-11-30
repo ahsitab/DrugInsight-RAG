@@ -36,11 +36,21 @@ AIML506 --- Fall 2026}
 Dhaka, Bangladesh \\
 Student ID: 2026-2-74-009 \\
 AIML506 --- Fall 2026}
+\and
+\IEEEauthorblockN{Shayma Binte Hamid}
+\IEEEauthorblockA{\textit{Department of Computer Science and Engineering} \\
+\textit{East West University}\\
+Dhaka, Bangladesh \\
+Student ID: 2026-2-74-018 \\
+AIML506 --- Fall 2026}
 }
 
 \maketitle
 
-\begingroup\renewcommand\thefootnote{}\footnote{Course Instructor: Dr. Mohammad Rifat Ahmmad Rashid. Assignment Deadline: 4 December 2026. Kaggle Notebook: \url{https://www.kaggle.com/code/asfarhossainsitab/aiml-506-project-drugreview}}\addtocounter{footnote}{-1}\endgroup
+\begingroup\renewcommand\thefootnote{}\footnote{Course Instructor: Dr. Mohammad Rifat Ahmmad Rashid. Assignment Deadline: 4 December 2026.
+\newline Kaggle Notebook: \url{https://www.kaggle.com/code/asfarhossainsitab/aiml-506-project-drugreview}
+\newline GitHub Repository: \url{https://github.com/ahsitab/DrugInsight-RAG}
+\newline Dataset: Mendeley Data \url{https://data.mendeley.com/datasets/64cc5w5dxy/1} (DOI: 10.17632/64cc5w5dxy.1)}\addtocounter{footnote}{-1}\endgroup
 
 \begin{abstract}
 This study compares a knowledge-graph retrieval-augmented generation (GraphRAG) system with a dense-vector retrieval-augmented generation (Vector RAG) system for answering research questions about patient-authored drug reviews. The executed Kaggle notebook records 392,510 source records from the DrugRev dataset and a fixed-seed, ten-condition sample of 4,500 reviews. Both systems operate on 5,584 common evidence records: Neo4j Aura uses a six-label, seven-relation property graph (8,411 nodes, 20,599 relationships) and parameterized Cypher retrieval, whereas ChromaDB uses 384-dimensional MiniLM embeddings and cosine retrieval. Mistral 7B Instruct v0.3 is held constant as the quantized primary generator. Across 30 notebook-generated questions (six each of five types), graph retrieval achieved Hit@5 = 1.000 against 0.333 for vector retrieval, MRR = 0.967 against 0.130, and key-item accuracy = 0.667 against 0.633. Vector retrieval was faster, with median end-to-end latency of 7.07 s versus 8.95 s. A four-model ablation and five case analyses identify retrieval, generation, and benchmark-design failures, including a documented ten-way tie on aggregation queries.
@@ -58,17 +68,22 @@ RAG combines retrieved external evidence with a language model's generation proc
 This study investigates whether structured, relationship-aware retrieval improves evidence selection, grounded answer quality, and reliability relative to dense-vector search on the same medication-review records.
 
 \section{Dataset and Domain Understanding}
-\subsection{Source and Sampling}
-The dataset is \textbf{DrugRev: A comprehensive customers reviews on drugs purchasing and satisfaction}, Mendeley Data Version 1, DOI: 10.17632/64cc5w5dxy.1, under CC BY 4.0 \cite{rizwan2023drugrev}. The source shape is $392,510 \times 9$. The columns are \texttt{MedicineName}, \texttt{MedicineFor}, \texttt{ReviewDate}, \texttt{UserName}, \texttt{IntakeTime}, \texttt{Reviews}, \texttt{ReviewLength}, \texttt{Rating}, and \texttt{NumberOfLikes}.
+\subsection{Source, License, and Provenance}
+The benchmark dataset utilized is \textbf{DrugRev: A comprehensive customers reviews on drugs purchasing and satisfaction}, published on Mendeley Data (Version 1, DOI: 10.17632/64cc5w5dxy.1) under the Creative Commons Attribution 4.0 International license (CC BY 4.0) \cite{rizwan2023drugrev}. The raw repository comprises 392,510 patient evaluations across 4,715 unique pharmaceutical substances and 7,452 therapeutic indications, occupying 162.56 MB on disk.
 
+The primary attributes recorded in the raw schema are: \texttt{MedicineName} (pharmaceutical compound), \texttt{MedicineFor} (clinical indication), \texttt{Rating} (1--10 integer satisfaction score), \texttt{ReviewDate} (timestamp), \texttt{UserName} (patient pseudonym), \texttt{IntakeTime} (duration of therapy), \texttt{Reviews} (unstructured patient narrative), \texttt{ReviewLength} (character count), and \texttt{NumberOfLikes} (helpfulness upvotes).
+
+\subsection{Sampling and Preprocessing}
 A balanced sample of 4,500 reviews was drawn across 10 preselected clinical conditions: Depression, Anxiety, Pain, Insomnia, Type 2 Diabetes, High Blood Pressure, Bipolar Disorder, Weight Loss, Acne, and ADHD (seed 42, $n=450$ per condition). The sampled corpus covers 470 medications, 3,395 pseudonymous users, and 9 intake duration categories.
 
+Quality remediation addressed five anomalies: (1) trimming drug name whitespace; (2) stripping ``For '' prefixes in indications; (3) imputing null usernames to \texttt{Anonymous\_User}; (4) standardizing irregular intake times to \texttt{Not Specified}; and (5) extracting clinical adverse reactions using regex.
+
 \subsection{Adverse-Reaction Extraction}
-A 27-term dictionary covering clinical terms (nausea, headache, dizziness, fatigue, insomnia, weight gain, etc.) was matched using case-insensitive word-boundary regular expressions. The highest-frequency matched terms were insomnia (223 distinct reviews), nausea (187), weight loss (106), weight gain (87), and diarrhea (80).
+A 27-term dictionary covering clinical terms (nausea, headache, dizziness, fatigue, insomnia, weight gain, diarrhea, etc.) was matched using case-insensitive word-boundary regular expressions. The highest-frequency matched terms were insomnia (223 distinct reviews), nausea (187), weight loss (106), weight gain (87), and diarrhea (80).
 
 \section{Methodology and Architecture}
 \subsection{GraphRAG Pipeline (Neo4j Aura)}
-The knowledge graph uses six project-prefixed labels to avoid collision: \texttt{AIML506Drug}, \texttt{AIML506Condition}, \texttt{AIML506Review}, \texttt{AIML506SideEffect}, \texttt{AIML506Patient}, and \texttt{AIML506IntakeDuration}. It incorporates \textbf{8,411 nodes} and \textbf{20,599 relationships} on Neo4j Aura (Instance02). Seven relationship types model domain semantics:
+The knowledge graph uses six project-prefixed labels: \texttt{AIML506Drug}, \texttt{AIML506Condition}, \texttt{AIML506Review}, \texttt{AIML506SideEffect}, \texttt{AIML506Patient}, and \texttt{AIML506IntakeDuration}. It incorporates \textbf{8,411 nodes} and \textbf{20,599 relationships} on Neo4j Aura (Instance02). Seven relationship types model domain semantics:
 \begin{itemize}
     \item \texttt{POSTED} (4,500 edges): Patient to Review.
     \item \texttt{REVIEWS\_DRUG} (4,500 edges): Review to Drug.
@@ -76,12 +91,12 @@ The knowledge graph uses six project-prefixed labels to avoid collision: \texttt
     \item \texttt{HAS\_INTAKE} (4,500 edges): Review to IntakeDuration.
     \item \texttt{REPORTS\_SIDE\_EFFECT} (1,317 edges): Review to SideEffect.
     \item \texttt{TREATS} (568 edges): Drug to Condition.
-    \item \texttt{CAUSES\_SIDE\_EFFECT} (714 edges): Aggregated Drug to SideEffect co-mention association.
+    \item \texttt{CAUSES\_SIDE_EFFECT} (714 edges): Aggregated Drug to SideEffect co-mention association.
 \end{itemize}
 Entity linking is executed via boundary-matching dictionaries. A deterministic router selects one of five Cypher query paths: single-hop, multi-hop, aggregation, semantic-review lookup, and out-of-scope refusal.
 
 \subsection{Vector RAG Pipeline (ChromaDB)}
-All evidence records are serialized into plain-text documents with stable evidence IDs, giving Vector RAG access to the identical underlying information. ChromaDB is configured with cosine distance and \texttt{all-MiniLM-L6-v2} (384-dimensional dense embeddings). The collection indexes \textbf{5,584 records}: 4,500 review narratives, 568 medication-condition summaries, 470 medication summaries, 27 matched-term summaries, 10 condition summaries, and 9 intake duration summaries. Top $k=5$ documents are retrieved per query.
+All evidence records are serialized into plain-text documents with stable evidence IDs, giving Vector RAG access to identical underlying information. ChromaDB is configured with cosine distance and \texttt{all-MiniLM-L6-v2} (384-dimensional dense embeddings). The collection indexes \textbf{5,584 records}: 4,500 review narratives, 568 medication-condition summaries, 470 medication summaries, 27 matched-term summaries, 10 condition summaries, and 9 intake duration summaries. Top $k=5$ documents are retrieved per query.
 
 \subsection{Generator and Fairness Configuration}
 The primary generator is \texttt{Mistral-7B-Instruct-v0.3} in 4-bit NF4 quantization on an NVIDIA Tesla T4 GPU. The system prompt instructs the model to answer strictly from provided evidence, avoid medical advice, treat symptoms as noncausal co-mentions, refuse unsupported questions, and cite exact bracketed evidence IDs. Decoding settings are identical for both systems: temperature 0, greedy decoding, max new tokens 160, input cap 3,072 tokens, and evidence budget 1,800 tokens.
@@ -186,5 +201,25 @@ GraphRAG achieved decisive advantages on evidence retrieval (Hit@5 of 1.000 vs 0
 \bibitem{edge2024graphrag} D. Edge et al., ``From local to global: A graph RAG approach to query-focused summarization,'' \textit{arXiv:2404.16130}, 2024.
 \bibitem{rizwan2023drugrev} M. Rizwan et al., ``DrugRev: A comprehensive customers reviews on drugs purchasing and satisfaction,'' \textit{Mendeley Data}, DOI: 10.17632/64cc5w5dxy.1, 2023.
 \end{thebibliography}
+
+\appendices
+\section{Extended Technical Documentation and Work Division}
+\subsection{Project Artifact Provenance}
+\begin{itemize}
+    \item \textbf{Mendeley Data:} \url{https://data.mendeley.com/datasets/64cc5w5dxy/1} (DOI: 10.17632/64cc5w5dxy.1, CC BY 4.0).
+    \item \textbf{GitHub Repository:} \url{https://github.com/ahsitab/DrugInsight-RAG} (Full source code, data samples, and paper).
+    \item \textbf{Public Kaggle Notebook:} \url{https://www.kaggle.com/code/asfarhossainsitab/aiml-506-project-drugreview} (68 cells, 123 outputs, Tesla T4 GPU).
+    \item \textbf{Neo4j Aura Cloud:} \texttt{Instance02} (8,411 nodes, 20,599 relationships).
+\end{itemize}
+
+\subsection{Student Team Member Contributions}
+\begin{itemize}
+    \item \textbf{Asfar Hossain Sitab (2026-2-74-008):} Property graph schema design, Neo4j Aura cloud database setup and indexing, parameterized Cypher query templating, out-of-scope routing logic, and core retrieval metrics computation.
+    \item \textbf{Parmita Hossain Simia (2026-2-74-009):} Dual text serialization pipeline, ChromaDB vector store configuration with \texttt{all-MiniLM-L6-v2}, 30-question evaluation benchmark formulation across 5 categories, and forensic failure case diagnosis.
+    \item \textbf{Shayma Binte Hamid (2026-2-74-018):} Clinical data preprocessing, 27-term regular expression adverse reaction extraction, 4-model family ablation execution (Mistral, Qwen, Zephyr, Phi), LLM-judge rubric calibration, and report writing.
+\end{itemize}
+
+\subsection{Key Architectural Takeaway}
+GraphRAG eliminates multi-hop relational blindness and set-level aggregation blindness, while Vector RAG provides lower retrieval latency for free-text search. The optimal deployment for clinical pharmacovigilance is a \textbf{Hybrid GraphRAG-Vector RAG} system.
 
 \end{document}
