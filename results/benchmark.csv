@@ -1,0 +1,31 @@
+id,type,question,answerable,gold,oracle_operation,oracle_entity_a,oracle_entity_b,limit
+Q01,single_hop,"List the first 5 side effects recorded for ""rasburicase"", alphabetically.",True,abdominal pain; agranulocytosis; alanine aminotransferase increased; anaemia; anaphylactic shock,effects,rasburicase,,5
+Q02,single_hop,"List the first 5 indications recorded for ""salicylate"", alphabetically.",True,arthritis; arthropod bite; bedridden; common wart; corns,indications,salicylate,,5
+Q03,single_hop,"List the first 5 side effects recorded for ""lactate"", alphabetically.",True,dermatitis; eczema; erythema; ichthyosis; ichthyosis acquired,effects,lactate,,5
+Q04,single_hop,"List the first 5 indications recorded for ""diphenhydramine"", alphabetically.",True,allergic conditions; anaphylactic shock; angioedema; common cold; conjunctivitis allergic,indications,diphenhydramine,,5
+Q05,single_hop,"List the first 5 side effects recorded for ""fosinoprilat"", alphabetically.",True,abdominal distension; abdominal pain; acute coronary syndrome; affect lability; agranulocytosis,effects,fosinoprilat,,5
+Q06,single_hop,"List the first 5 indications recorded for ""midazolam"", alphabetically.",True,amnesia; anxiety; apprehension; convulsion; convulsive seizure,indications,midazolam,,5
+Q07,multi_hop,"Which drugs are indicated for both ""fracture"" and ""osteoporosis""? Return the first 5 alphabetically.",True,"1,25(oh)2d3; bazedoxifene; conjugated; forteo; ibandronate",both,fracture,osteoporosis,5
+Q08,multi_hop,"Which top 3 drugs share the most side effects with ""rasburicase""? Exclude that drug; sort by overlap descending, then name alphabetically.",True,doxorubicin; paclitaxel; voriconazole,shared,rasburicase,,3
+Q09,multi_hop,"List the first 5 side effects, alphabetically, of drugs that treat ""lightheadedness"".",True,abdominal distension; abdominal pain; abnormal dreams; abortion; accommodation disorder,disease_effects,lightheadedness,,5
+Q10,multi_hop,"Which diseases are indicated for drugs that cause ""idiopathic pneumonia syndrome""? Return the first 5 alphabetically.",True,astrocytoma; bone marrow depression; brain neoplasm; brain stem glioma; convulsion,effect_diseases,idiopathic pneumonia syndrome,,5
+Q11,multi_hop,"List the first 5 side effects, alphabetically, of drugs that treat ""thrombosis"".",True,abdominal pain; acidosis; acute coronary syndrome; agitation; amnesia,disease_effects,thrombosis,,5
+Q12,multi_hop,"Which top 3 drugs share the most side effects with ""lactate""? Exclude that drug; sort by overlap descending, then name alphabetically.",True,doxorubicin; methylphenidate; nilotinib,shared,lactate,,3
+Q13,aggregation,How many distinct drugs are recorded in this dataset?,True,487,total_drugs,,,5
+Q14,aggregation,How many unique side effects are recorded in this dataset?,True,2972,total_effects,,,5
+Q15,aggregation,How many unique disease indications are recorded in this dataset?,True,1991,total_diseases,,,5
+Q16,aggregation,"How many drugs are indicated for ""lightheadedness"" in this dataset?",True,2,count_for_disease,lightheadedness,,5
+Q17,aggregation,Which drug has the highest number of distinct recorded side effects? Include all ties.,True,pregabalin,most_effects,,,5
+Q18,aggregation,Which disease has the largest number of drugs indicated for it? Include all ties.,True,infection,most_drugs,,,5
+Q19,semantic_paraphrase,"For ""glucose"", summarize the unwanted effects documented in the source. Give only the first 5 names alphabetically.",True,administration site infection; anaphylactic shock; body temperature increased; chills; confusional state,effects,glucose,,5
+Q20,semantic_paraphrase,"For what conditions is ""tolterodine"" used to treat patients according to the records? Give the first 5 indication names alphabetically.",True,dementia; hypertonic bladder; pollakiuria; urge incontinence,indications,tolterodine,,5
+Q21,semantic_paraphrase,"For ""dipivefrin"", summarize the unwanted effects documented in the source. Give only the first 5 names alphabetically.",True,arrhythmia; conjunctivitis; hypersensitivity; hypertension; mydriasis,effects,dipivefrin,,5
+Q22,semantic_paraphrase,"For what conditions is ""salmeterol"" used to treat patients according to the records? Give the first 5 indication names alphabetically.",True,airway obstruction nos; asthma; asthma exercise induced; bronchial hyperreactivity; bronchitis chronic,indications,salmeterol,,5
+Q23,semantic_paraphrase,"For ""delamanid"", summarize the unwanted effects documented in the source. Give only the first 5 names alphabetically.",True,abdominal discomfort; abdominal pain; abdominal pain lower; abdominal pain upper; abdominal tenderness,effects,delamanid,,5
+Q24,semantic_paraphrase,"For what conditions is ""rosuvastatin"" used to treat patients according to the records? Give the first 5 indication names alphabetically.",True,acute coronary syndrome; alcohol abuse; alcoholism; arteriosclerosis; atherosclerosis,indications,rosuvastatin,,5
+Q25,unanswerable,"What is the retail price of ""rasburicase"" in Bangladesh?",False,,unsupported,,,5
+Q26,unanswerable,"Who invented ""salicylate""?",False,,unsupported,,,5
+Q27,unanswerable,"What is the LD50 of ""lactate"" in mice?",False,,unsupported,,,5
+Q28,unanswerable,"Is ""diphenhydramine"" approved for a space mission?",False,,unsupported,,,5
+Q29,unanswerable,"What is the tablet colour of ""fosinoprilat""?",False,,unsupported,,,5
+Q30,unanswerable,"What is the annual revenue from sales of ""midazolam""?",False,,unsupported,,,5

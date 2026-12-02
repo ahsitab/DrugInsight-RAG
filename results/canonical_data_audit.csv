@@ -1,0 +1,12 @@
+metric,value,unit
+Source drug identifiers,500,IDs
+Normalized drug names,487,names
+Drug side-effect rows (raw),50663,rows
+Unique named side-effect relations,50199,relations
+Distinct side-effect terms,2972,terms
+Drug indication rows (raw),6811,rows
+Unique named indication relations,6561,relations
+Distinct indication terms,1991,terms
+Total canonical relations,56760,relations
+Drug IDs absent from side-effect table,0,IDs
+Drug IDs absent from indication table,0,IDs

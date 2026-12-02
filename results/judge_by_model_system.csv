@@ -1,0 +1,10 @@
+model,system,judge_correctness_0_3,judge_fully_correct_rate,judge_grounding
+Mistral 7B v0.3,DenseVectorRAG,1.3333,0.2,0.5606
+Mistral 7B v0.3,GraphRAG,2.5,0.7667,0.875
+Mistral 7B v0.3,HybridVectorRAG,1.4828,0.2759,0.5545
+Phi-3.5 Mini,DenseVectorRAG,1.4667,0.2333,0.4682
+Phi-3.5 Mini,GraphRAG,2.4333,0.7333,0.825
+Phi-3.5 Mini,HybridVectorRAG,1.6,0.3,0.655
+Qwen 2.5 7B,DenseVectorRAG,1.3667,0.2,0.6317
+Qwen 2.5 7B,GraphRAG,2.4667,0.8,0.913
+Qwen 2.5 7B,HybridVectorRAG,1.4828,0.2414,0.65

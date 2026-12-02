@@ -1,0 +1,4 @@
+file,raw_rows,raw_columns,raw_key,raw_relation_column,blank_required_values
+drugs.csv,500,2,cid_flat,drug_name,0
+drug_side_effects.csv,50663,3,drug_cid,side_effect,0
+drug_indications.csv,6811,2,drug_cid,disease,0

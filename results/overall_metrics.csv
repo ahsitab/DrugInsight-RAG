@@ -1,0 +1,10 @@
+model,system,completed,planned,exact_correct,token_f1,semantic_similarity,structured_groundedness,refusal_correct,false_refusal,generation_s_median,context_tokens_median
+Mistral 7B v0.3,GraphRAG,30,30,0.7333,0.7362,0.8446,0.7391,1.0,0.0,7.6412,133.5
+Mistral 7B v0.3,DenseVectorRAG,30,30,0.1667,0.1125,0.3262,0.3125,0.8333,0.0417,14.2599,600.0
+Mistral 7B v0.3,HybridVectorRAG,30,30,0.1667,0.1634,0.3931,0.3143,0.8333,0.0,15.4336,597.5
+Qwen 2.5 7B,GraphRAG,30,30,0.8,0.7576,0.8588,0.7826,1.0,0.0417,6.9507,127.5
+Qwen 2.5 7B,DenseVectorRAG,30,30,0.2,0.2148,0.3803,0.5222,1.0,0.1667,10.9116,531.5
+Qwen 2.5 7B,HybridVectorRAG,30,30,0.2333,0.2481,0.4367,0.4561,1.0,0.125,10.1548,532.5
+Phi-3.5 Mini,GraphRAG,30,30,0.7333,0.776,0.8812,0.75,1.0,0.0,5.4858,134.0
+Phi-3.5 Mini,DenseVectorRAG,30,30,0.2,0.2117,0.3864,0.4235,1.0,0.0417,13.9576,616.5
+Phi-3.5 Mini,HybridVectorRAG,30,30,0.2333,0.2195,0.4159,0.3579,1.0,0.0417,12.6475,618.5

@@ -1,0 +1,46 @@
+model,system,type,completed,planned,exact_correct,token_f1,semantic_similarity
+Mistral 7B v0.3,GraphRAG,single_hop,6,6,1.0,1.0,0.9997
+Mistral 7B v0.3,GraphRAG,multi_hop,6,6,0.6667,0.8235,0.8139
+Mistral 7B v0.3,GraphRAG,aggregation,6,6,1.0,1.0,1.0
+Mistral 7B v0.3,GraphRAG,semantic,6,6,0.0,0.1212,0.5649
+Mistral 7B v0.3,GraphRAG,unanswerable,6,6,1.0,,
+Mistral 7B v0.3,DenseVectorRAG,single_hop,6,6,0.0,0.2444,0.4069
+Mistral 7B v0.3,DenseVectorRAG,multi_hop,6,6,0.0,0.0513,0.3139
+Mistral 7B v0.3,DenseVectorRAG,aggregation,6,6,0.0,0.0,0.1596
+Mistral 7B v0.3,DenseVectorRAG,semantic,6,6,0.0,0.1541,0.4245
+Mistral 7B v0.3,DenseVectorRAG,unanswerable,6,6,0.8333,,
+Mistral 7B v0.3,HybridVectorRAG,single_hop,6,6,0.0,0.2786,0.4573
+Mistral 7B v0.3,HybridVectorRAG,multi_hop,6,6,0.0,0.0769,0.38
+Mistral 7B v0.3,HybridVectorRAG,aggregation,6,6,0.0,0.0,0.1373
+Mistral 7B v0.3,HybridVectorRAG,semantic,6,6,0.0,0.298,0.5977
+Mistral 7B v0.3,HybridVectorRAG,unanswerable,6,6,0.8333,,
+Qwen 2.5 7B,GraphRAG,single_hop,6,6,1.0,1.0,0.9982
+Qwen 2.5 7B,GraphRAG,multi_hop,6,6,1.0,1.0,1.0
+Qwen 2.5 7B,GraphRAG,aggregation,6,6,1.0,1.0,1.0
+Qwen 2.5 7B,GraphRAG,semantic,6,6,0.0,0.0303,0.4372
+Qwen 2.5 7B,GraphRAG,unanswerable,6,6,1.0,,
+Qwen 2.5 7B,DenseVectorRAG,single_hop,6,6,0.0,0.6432,0.7634
+Qwen 2.5 7B,DenseVectorRAG,multi_hop,6,6,0.0,0.0606,0.1985
+Qwen 2.5 7B,DenseVectorRAG,aggregation,6,6,0.0,0.0,0.1473
+Qwen 2.5 7B,DenseVectorRAG,semantic,6,6,0.0,0.1553,0.4121
+Qwen 2.5 7B,DenseVectorRAG,unanswerable,6,6,1.0,,
+Qwen 2.5 7B,HybridVectorRAG,single_hop,6,6,0.1667,0.6713,0.8298
+Qwen 2.5 7B,HybridVectorRAG,multi_hop,6,6,0.0,0.0606,0.2177
+Qwen 2.5 7B,HybridVectorRAG,aggregation,6,6,0.0,0.0,0.1545
+Qwen 2.5 7B,HybridVectorRAG,semantic,6,6,0.0,0.2605,0.5449
+Qwen 2.5 7B,HybridVectorRAG,unanswerable,6,6,1.0,,
+Phi-3.5 Mini,GraphRAG,single_hop,6,6,1.0,1.0,0.9938
+Phi-3.5 Mini,GraphRAG,multi_hop,6,6,0.6667,0.9902,0.9685
+Phi-3.5 Mini,GraphRAG,aggregation,6,6,1.0,1.0,1.0
+Phi-3.5 Mini,GraphRAG,semantic,6,6,0.0,0.1136,0.5625
+Phi-3.5 Mini,GraphRAG,unanswerable,6,6,1.0,,
+Phi-3.5 Mini,DenseVectorRAG,single_hop,6,6,0.0,0.5562,0.6891
+Phi-3.5 Mini,DenseVectorRAG,multi_hop,6,6,0.0,0.0513,0.181
+Phi-3.5 Mini,DenseVectorRAG,aggregation,6,6,0.0,0.0,0.1051
+Phi-3.5 Mini,DenseVectorRAG,semantic,6,6,0.0,0.2392,0.5704
+Phi-3.5 Mini,DenseVectorRAG,unanswerable,6,6,1.0,,
+Phi-3.5 Mini,HybridVectorRAG,single_hop,6,6,0.1667,0.5741,0.6884
+Phi-3.5 Mini,HybridVectorRAG,multi_hop,6,6,0.0,0.0769,0.3057
+Phi-3.5 Mini,HybridVectorRAG,aggregation,6,6,0.0,0.0,0.134
+Phi-3.5 Mini,HybridVectorRAG,semantic,6,6,0.0,0.2268,0.5353
+Phi-3.5 Mini,HybridVectorRAG,unanswerable,6,6,1.0,,

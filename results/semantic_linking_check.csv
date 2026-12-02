@@ -1,0 +1,7 @@
+id,question,gold_entity,linked_entity,correct
+Q19,Which drugs are recorded as causing loss of ha...,alopecia,hair disorder,False
+Q20,Which drugs are recorded as causing bleeding f...,epistaxis,nasal septum perforation,False
+Q21,Which drugs are recorded as causing a ringing ...,tinnitus,ear pain,False
+Q22,Which drugs are recorded as being used for per...,hypertension,blood pressure increased,False
+Q23,Which drugs are recorded as being used for thi...,osteoporosis,bone density decreased,False
+Q24,Which drugs are recorded as being used for a n...,epilepsy,partial seizures,False

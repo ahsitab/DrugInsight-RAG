@@ -1,0 +1,34 @@
+
+digraph G {
+  graph [rankdir=TB, bgcolor="white", pad="0.25", nodesep="0.35", ranksep="0.55", splines=ortho, fontname="Arial", fontsize=20, labelloc="t", label="DrugInsight-RAG: experimental workflow"];
+  node [shape=box, style="rounded,filled", fillcolor="white", color="#4b5563", penwidth=1.3, fontname="Arial", fontsize=11, margin="0.16,0.10"];
+  edge [color="#475569", penwidth=1.4, arrowsize=0.8, fontname="Arial", fontsize=9];
+  csv [label="Three source CSV files\n500 drug IDs • 50,663 side-effect rows\n6,811 indication rows"];
+  clean [label="Normalization and canonicalization\n487 normalized drug names\n56,760 unique named relations"];
+  csv -> clean;
+  subgraph cluster_graph {
+    label="Graph retrieval"; color="#60a5fa"; style="rounded"; penwidth=1.4; fontname="Arial"; fontsize=12;
+    graphdb [label="Neo4j Aura property graph\n3 node labels • 2 relation types"];
+    cypher [label="Entity linking + 14 fixed\nread-only Cypher templates"];
+    graphdb -> cypher;
+  }
+  subgraph cluster_vector {
+    label="Dense-vector retrieval"; color="#10b981"; style="rounded"; penwidth=1.4; fontname="Arial"; fontsize=12;
+    vecindex [label="7,559 relationship chunks\nMiniLM-L6-v2 • 384 dimensions"];
+    dense [label="Cosine similarity\nTop-8 evidence chunks"];
+    vecindex -> dense;
+  }
+  subgraph cluster_hybrid {
+    label="Hybrid retrieval"; color="#f59e0b"; style="rounded"; penwidth=1.4; fontname="Arial"; fontsize=12;
+    hybridindex [label="Shared vector index + BM25"];
+    fusion [label="Reciprocal-rank fusion\n+ typed filtering"];
+    hybridindex -> fusion;
+  }
+  clean -> graphdb; clean -> vecindex; clean -> hybridindex;
+  evidence [label="Retrieved evidence + source IDs\nShared prompt • 1,600-token evidence cap"];
+  cypher -> evidence; dense -> evidence; fusion -> evidence;
+  models [label="Three 4-bit generator models\nMistral 7B • Qwen 2.5 7B • Phi-3.5 Mini"];
+  evidence -> models;
+  eval [label="30-question benchmark × 3 retrievers × 3 models\n270 completed responses • independent 14B LLM judge"];
+  models -> eval;
+}

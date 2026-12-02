@@ -1,0 +1,6 @@
+"('system', 'type')","('DenseVectorRAG', 'Unnamed: 1_level_1')","('GraphRAG', 'Unnamed: 2_level_1')","('HybridVectorRAG', 'Unnamed: 3_level_1')","('winner', 'Unnamed: 4_level_1')"
+single_hop,0.0,1.0,0.111,GraphRAG
+multi_hop,0.0,0.778,0.0,GraphRAG
+aggregation,0.0,1.0,0.0,GraphRAG
+semantic,0.0,0.0,0.0,DenseVectorRAG / GraphRAG / HybridVectorRAG
+unanswerable,0.944,1.0,0.944,GraphRAG

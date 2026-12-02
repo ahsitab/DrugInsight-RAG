@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this report package, cite the project manuscript and the underlying dataset only after verifying its provenance."
+title: "DrugInsight-RAG: A Comparative Evaluation of Graph-Based, Dense-Vector, and Hybrid Retrieval-Augmented Generation for Drug Relationship Question Answering"
+authors:
+  - family-names: Sitab
+    given-names: "Asfar Hossain"
+  - family-names: Simia
+    given-names: "Parmita Hossain"
+  - family-names: Hamid
+    given-names: "Shayma Binte"
+version: "1.0.0"
+date-released: "2026-12-03"

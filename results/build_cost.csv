@@ -1,0 +1,4 @@
+system,build_and_index_s,pipeline_lines_of_code,retrieval_s_median,generation_s_median,estimated_end_to_end_s_median,context_tokens_median,input_tokens_median
+GraphRAG,43.24,,0.554,6.951,7.574,133.5,449.5
+DenseVectorRAG,131.235,,0.023,13.958,13.991,600.0,911.5
+HybridVectorRAG,131.235,,0.417,12.647,12.921,597.5,910.5

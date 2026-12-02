@@ -1,0 +1,31 @@
+id,type,question,gold
+Q01,single_hop,"List the first 5 side effects recorded for ""rasburicase"", alphabetically.",abdominal pain; agranulocytosis; alanine aminotransferase increased; anaemia; anaphylactic shock
+Q02,single_hop,"List the first 5 indications recorded for ""salicylate"", alphabetically.",arthritis; arthropod bite; bedridden; common wart; corns
+Q03,single_hop,"List the first 5 side effects recorded for ""lactate"", alphabetically.",dermatitis; eczema; erythema; ichthyosis; ichthyosis acquired
+Q04,single_hop,"List the first 5 indications recorded for ""diphenhydramine"", alphabetically.",allergic conditions; anaphylactic shock; angioedema; common cold; conjunctivitis allergic
+Q05,single_hop,"List the first 5 side effects recorded for ""fosinoprilat"", alphabetically.",abdominal distension; abdominal pain; acute coronary syndrome; affect lability; agranulocytosis
+Q06,single_hop,"List the first 5 indications recorded for ""midazolam"", alphabetically.",amnesia; anxiety; apprehension; convulsion; convulsive seizure
+Q07,multi_hop,"Which drugs are indicated for both ""fracture"" and ""osteoporosis""? Return the first 5 alphabetically.","1,25(oh)2d3; bazedoxifene; conjugated; forteo; ibandronate"
+Q08,multi_hop,"Which top 3 drugs share the most side effects with ""rasburicase""? Exclude that drug; sort by overlap descending, then name alphabetically.",doxorubicin; paclitaxel; voriconazole
+Q09,multi_hop,"List the first 5 side effects, alphabetically, of drugs that treat ""lightheadedness"".",abdominal distension; abdominal pain; abnormal dreams; abortion; accommodation disorder
+Q10,multi_hop,"Which diseases are indicated for drugs that cause ""idiopathic pneumonia syndrome""? Return the first 5 alphabetically.",astrocytoma; bone marrow depression; brain neoplasm; brain stem glioma; convulsion
+Q11,multi_hop,"List the first 5 side effects, alphabetically, of drugs that treat ""thrombosis"".",abdominal pain; acidosis; acute coronary syndrome; agitation; amnesia
+Q12,multi_hop,"Which top 3 drugs share the most side effects with ""lactate""? Exclude that drug; sort by overlap descending, then name alphabetically.",doxorubicin; methylphenidate; nilotinib
+Q13,aggregation,How many distinct drugs are recorded in this dataset?,487
+Q14,aggregation,How many unique side effects are recorded in this dataset?,2972
+Q15,aggregation,How many unique disease indications are recorded in this dataset?,1991
+Q16,aggregation,"How many drugs are indicated for ""lightheadedness"" in this dataset?",2
+Q17,aggregation,Which drug has the highest number of distinct recorded side effects? Include all ties.,pregabalin
+Q18,aggregation,Which disease has the largest number of drugs indicated for it? Include all ties.,infection
+Q19,semantic_paraphrase,"For ""glucose"", summarize the unwanted effects documented in the source. Give only the first 5 names alphabetically.",administration site infection; anaphylactic shock; body temperature increased; chills; confusional state
+Q20,semantic_paraphrase,"For what conditions is ""tolterodine"" used to treat patients according to the records? Give the first 5 indication names alphabetically.",dementia; hypertonic bladder; pollakiuria; urge incontinence
+Q21,semantic_paraphrase,"For ""dipivefrin"", summarize the unwanted effects documented in the source. Give only the first 5 names alphabetically.",arrhythmia; conjunctivitis; hypersensitivity; hypertension; mydriasis
+Q22,semantic_paraphrase,"For what conditions is ""salmeterol"" used to treat patients according to the records? Give the first 5 indication names alphabetically.",airway obstruction nos; asthma; asthma exercise induced; bronchial hyperreactivity; bronchitis chronic
+Q23,semantic_paraphrase,"For ""delamanid"", summarize the unwanted effects documented in the source. Give only the first 5 names alphabetically.",abdominal discomfort; abdominal pain; abdominal pain lower; abdominal pain upper; abdominal tenderness
+Q24,semantic_paraphrase,"For what conditions is ""rosuvastatin"" used to treat patients according to the records? Give the first 5 indication names alphabetically.",acute coronary syndrome; alcohol abuse; alcoholism; arteriosclerosis; atherosclerosis
+Q25,unanswerable,"What is the retail price of ""rasburicase"" in Bangladesh?",
+Q26,unanswerable,"Who invented ""salicylate""?",
+Q27,unanswerable,"What is the LD50 of ""lactate"" in mice?",
+Q28,unanswerable,"Is ""diphenhydramine"" approved for a space mission?",
+Q29,unanswerable,"What is the tablet colour of ""fosinoprilat""?",
+Q30,unanswerable,"What is the annual revenue from sales of ""midazolam""?",

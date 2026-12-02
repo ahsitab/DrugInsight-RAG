@@ -1,0 +1,805 @@
+
+\documentclass[journal]{IEEEtran}
+
+% IEEE Access-style two-column journal manuscript.
+% For formal IEEE Access submission, use the current official ieeeaccess.cls
+% package from the IEEE Access author page; see README.md.
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{balance}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    citecolor=blue,
+    urlcolor=blue
+}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\GraphRAG}{GraphRAG}
+\newcommand{\DenseRAG}{DenseVectorRAG}
+\newcommand{\HybridRAG}{HybridVectorRAG}
+\newcommand{\MiniLM}{\texttt{all-MiniLM-L6-v2}}
+\newcommand{\drugrev}{DrugInsight-RAG}
+\newcommand{\todo}[1]{\textcolor{red}{[AUTHOR CHECK: #1]}}
+
+\begin{document}
+
+\title{DrugInsight-RAG: A Comparative Evaluation of Graph-Based, Dense-Vector, and Hybrid Retrieval-Augmented Generation for Drug Relationship Question Answering}
+
+\author{Asfar Hossain Sitab, Parmita Hossain Simia, and Shayma Binte Hamid%
+\thanks{The authors are with the Department of Computer Science and Engineering, East West University, Dhaka, Bangladesh. Student IDs: Asfar Hossain Sitab (2026-2-74-008), Parmita Hossain Simia (2026-2-74-009), and Shayma Binte Hamid (2026-2-74-018). This work was prepared for AIML506, Machine Learning Systems, Fall 2026, under the instruction of Dr. Mohammad Rifat Ahmmad Rashid. The authors' contact e-mail addresses and author biographies were not included in the supplied files and must be added by the authors before any journal submission.}}
+
+\markboth{IEEE Access-Style Manuscript}{DrugInsight-RAG: Comparative Retrieval for Drug Relationships}
+
+\maketitle
+
+\begin{abstract}
+Drug-information question answering requires more than semantic similarity when a query asks for exact drug--effect associations, multi-hop joins, intersections, or corpus-wide counts. This study compares three retrieval-augmented generation architectures over a structured drug relationship dataset: a property-graph system using Neo4j Aura and fixed Cypher templates, a dense-vector system using MiniLM embeddings and cosine similarity, and a hybrid system combining dense retrieval with BM25 reciprocal-rank fusion. The supplied Kaggle input comprises 500 source drug identifiers, 487 normalized drug names, 2,972 distinct side-effect terms, 1,991 distinct indication terms, and 56,760 canonical named relationships. A frozen benchmark contains 30 questions across five types, with six questions per type. Three quantized open-weight generators (Mistral 7B Instruct v0.3, Qwen 2.5 7B Instruct, and Phi-3.5 Mini Instruct) complete 270 responses under a shared prompt and evidence budget. Averaged across generators, GraphRAG obtains exact-answer accuracy of 0.756, compared with 0.189 for dense retrieval and 0.211 for hybrid retrieval. GraphRAG performs strongly on direct, multi-hop, and aggregation questions, but all three systems obtain zero exact accuracy on the six semantic-description questions. The semantic linker maps zero of six descriptions to their intended controlled-vocabulary terms. Dense retrieval is fastest at query time, while GraphRAG uses substantially shorter evidence contexts and has the lowest estimated end-to-end latency. An independent 14B-parameter language-model judge provides 268 valid ratings; human calibration remains incomplete. The results support graph retrieval for this structured benchmark, not clinical decision-making or general superiority across drug-information tasks.
+\end{abstract}
+
+\begin{IEEEkeywords}
+BM25, drug indications, drug side effects, graph retrieval, hybrid retrieval, large language models, retrieval-augmented generation, vector search.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Drug-information systems frequently need to answer questions that combine entities and relationships rather than retrieve a passage that merely resembles the question. Examples include identifying all recorded side effects for a named drug, finding drugs associated with two indications, listing diseases connected through drugs that share a side effect, or counting the number of distinct indications in a data snapshot. Such questions require exact joins, set operations, ordering, and global aggregation. A dense retrieval model may return topically relevant documents without supplying the complete evidence required to prove a global count or intersection.
+
+Retrieval-augmented generation (RAG) addresses some limitations of parametric language models by retrieving external evidence and conditioning answer generation on that evidence \cite{lewis2020rag,guu2020realm}. Dense passage retrieval and sentence embeddings make semantic matching practical at scale \cite{karpukhin2020dpr,reimers2019sentencebert}. However, nearest-neighbour similarity is not equivalent to relational correctness. A top-$k$ set of text chunks can be relevant to a drug but still omit a required relationship or a competing candidate needed for a global ranking. Knowledge graphs provide explicit typed entities and traversable edges, making them a natural representation for questions involving drug--effect and drug--indication relations \cite{yasunaga2021qagnn,edge2024graphrag}.
+
+This report studies a compact, domain-specific implementation called \drugrev. It compares three retrieval systems over the same normalized facts and benchmark: (i) \GraphRAG, which links question entities to a Neo4j Aura property graph and executes one of 14 fixed read-only Cypher templates; (ii) \DenseRAG, which searches relationship chunks using MiniLM-L6-v2 embeddings and cosine similarity; and (iii) \HybridRAG, which combines dense ranking with BM25 using reciprocal-rank fusion and typed filtering. The same three generator models, prompt template, decoding policy, output schema, and context budgets are used within each retrieval comparison.
+
+The present study is deliberately scoped to structured drug information. The input contains drug names, side-effect terms, and disease/indication terms; it does not contain patient narratives, ratings, clinical-trial outcomes, dosage schedules, or prose descriptions of symptoms. Consequently, a semantic question category is implemented by describing a controlled-vocabulary concept in free text and asking the system to map the description to a term in the graph or index. It is not a test of long-form patient-review summarization.
+
+\subsection{Problem Statement}
+The central engineering problem is to select evidence for drug-relationship questions while maintaining exactness, traceability, and appropriate abstention. Three distinct retrieval requirements arise:
+\begin{itemize}[leftmargin=*]
+\item \textit{Direct fact retrieval:} return a drug's recorded side effects or indications.
+\item \textit{Relational reasoning:} traverse through a drug to connect an indication and a side effect, compute intersections, or compare shared-neighbour sets.
+\item \textit{Corpus-level reasoning:} count distinct entities, identify maximum-degree nodes, or rank entities across the full dataset.
+\end{itemize}
+Dense retrieval may be useful for descriptive phrasing, but a short retrieved context may be insufficient to establish a complete set or corpus-wide statistic. Graph retrieval can compute such operations directly, but depends on entity linking and on the completeness and correctness of the graph schema.
+
+\subsection{Research Questions}
+The experiment is organized around four questions:
+\begin{enumerate}[leftmargin=*]
+\item \textbf{RQ1:} How does graph-based retrieval compare with dense-vector retrieval in exact answer accuracy and evidence grounding for structured drug relationship questions?
+\item \textbf{RQ2:} Does hybrid BM25--dense retrieval improve the performance of a dense-vector baseline, particularly for direct and multi-hop questions?
+\item \textbf{RQ3:} How sensitive are the three retrieval architectures to the choice of generator model?
+\item \textbf{RQ4:} What failure modes arise from entity linking, incomplete retrieved evidence, structured-output generation, and unanswerable questions?
+\end{enumerate}
+
+\subsection{Contributions}
+The work makes the following project-level contributions:
+\begin{enumerate}[leftmargin=*]
+\item A normalized, source-linked representation of 56,760 drug--effect and drug--indication facts from three CSV files.
+\item A typed property graph with three node labels, two relationship types, provenance properties, and fixed read-only query templates.
+\item Dense and hybrid retrieval baselines over 7,559 relationship chunks, with stable chunk identifiers and source-fact identifiers.
+\item A 30-question benchmark with an independent pandas oracle, six examples for each of five question categories, and explicit unanswerable questions.
+\item A controlled generation comparison across three 4-bit open-weight language models, with answer-level, retrieval-level, grounding, refusal, latency, and context-size measurements.
+\item An error analysis that preserves actual model outputs and retrieved evidence rather than treating retrieval success as proof of answer correctness.
+\end{enumerate}
+
+\subsection{Scope and Safety}
+The dataset records associations. The edge label \texttt{HAS\_SIDE\_EFFECT} means that a side-effect term is linked to a drug in the supplied table; it does not establish that the drug caused the effect in a patient. Likewise, \texttt{TREATS} is used as a graph label for a recorded indication, not as proof of clinical efficacy. The system is a research prototype for querying a fixed data snapshot. It is not a clinical decision-support system and must not be used to diagnose, prescribe, recommend treatment, or assess individual patient risk.
+
+\section{Background and Related Work}
+\subsection{Retrieval-Augmented Generation}
+RAG combines a parametric generator with a non-parametric evidence store. Lewis \textit{et al.} introduced a general framework in which retrieved passages condition sequence generation \cite{lewis2020rag}. REALM integrated retrieval into language-model pretraining \cite{guu2020realm}, while Dense Passage Retrieval showed the effectiveness of dual-encoder retrieval for open-domain question answering \cite{karpukhin2020dpr}. Fusion-in-Decoder demonstrated that a generator can condition on multiple retrieved passages \cite{izacard2021leveraging}. These methods motivate retrieval as a means of grounding responses, but do not by themselves solve structured joins and global aggregation.
+
+\subsection{Dense and Lexical Retrieval}
+Sentence-BERT uses Siamese and triplet network structures to produce sentence embeddings suitable for semantic similarity search \cite{reimers2019sentencebert}. In this project, \texttt{all-MiniLM-L6-v2} supplies 384-dimensional embeddings for compact relationship chunks. BM25 provides a lexical retrieval baseline based on term-frequency saturation and document-length normalization \cite{robertson2009bm25}. Reciprocal-rank fusion combines ranked lists without requiring their scores to share a common scale \cite{cormack2009rrf}. The hybrid system uses BM25 and dense rankings, then applies typed filters for selected direct questions.
+
+\subsection{Knowledge Graphs and Graph-Based Question Answering}
+Knowledge graphs represent entities and relationships explicitly. QA-GNN combines language models and graph reasoning for question answering over structured knowledge \cite{yasunaga2021qagnn}. GraphRAG research has explored graph-structured organization and retrieval for query-focused synthesis \cite{edge2024graphrag}. The implementation in this project is more specific: it is an entity-linked property graph with deterministic query templates, not a community-summary GraphRAG pipeline. Neo4j's Cypher language provides a declarative way to express graph traversal and aggregation \cite{francis2018cypher}.
+
+\subsection{Evaluation of Retrieval-Augmented Systems}
+Retrieval and generation must be evaluated separately. BEIR provides a heterogeneous information-retrieval benchmark for assessing out-of-domain retrieval \cite{thakur2021beir}. RAGAS proposes automated evaluation dimensions for RAG systems \cite{es2024ragas}, and ARES uses model-based judges to assess context relevance, answer faithfulness, and answer relevance \cite{saadfalcon2024ares}. Automated judges are useful for scalable analysis but require calibration and should not be treated as expert adjudication without validation. This report therefore presents LLM-judge outcomes alongside exact-match metrics and explicitly records that the required human-label comparison has not yet been completed.
+
+\subsection{Drug-Information and Biomedical Data}
+Biomedical text and terminology can differ from general-domain language. BioBERT demonstrates the value of domain-specific pretraining for biomedical text mining \cite{lee2020biobert}. Galeano and Paccanaro proposed a graph-based matrix-completion method for predicting side effects of drugs in clinical trials and deposited associated supplementary data in Mendeley Data \cite{galeano2022clinical,galeano2022data}. The Mendeley record is relevant background, but the provenance audit in this project does not establish that the current Kaggle CSV files were derived from that record. A recent study also compares graph-based and text-based RAG architectures for drug side-effect retrieval, indicating that graph-versus-text retrieval is an active research direction rather than an unclaimed first contribution \cite{nygren2026rag}.
+
+\subsection{Open-Weight Generator Models}
+The comparison uses Mistral 7B Instruct v0.3 \cite{jiang2023mistral}, Qwen 2.5 7B Instruct \cite{qwen2025technical}, and Phi-3.5 Mini Instruct \cite{abdin2024phi3}. The models differ in family and parameter count, but are run with 4-bit NF4 quantization and a shared generation policy. The purpose is not to establish a universal model ranking; it is to test whether retrieval-system patterns persist across three generator configurations.
+
+\subsection{Comparative Summary of Background Studies}
+Table~\ref{tab:background-studies} synthesizes representative work on consumer drug information, adverse-event data curation, graph-based drug-side-effect modelling, and retrieval-augmented question answering. The studies address related but distinct tasks. In particular, prediction of an unobserved drug--effect association is not the same task as retrieving a recorded association and grounding a natural-language answer. Similarly, a graph-based RAG system designed for global summarization is not identical to a deterministic property-graph query system. The closest published comparator is Nygren \textit{et al.}~\cite{nygren2026rag}, who compare text and graph retrieval for SIDER-based drug-side-effect queries. The present work is positioned as a complementary comparison: it includes side-effect and indication relations, adds a BM25--dense hybrid baseline, and tests three generator models under one fixed 30-question benchmark.
+
+\begin{table*}[!t]
+\caption{Selected Background Studies and Their Relationship to the Present Work}
+\label{tab:background-studies}
+\centering
+\scriptsize
+\renewcommand{\arraystretch}{1.16}
+\begin{tabularx}{\textwidth}{p{0.15\textwidth} p{0.22\textwidth} p{0.29\textwidth} X}
+\toprule
+\textbf{Study} & \textbf{Data and research focus} & \textbf{Method and reported contribution} & \textbf{Difference, limitation, and relevance to this study} \\
+\midrule
+Adusumalli \textit{et al.} (2015) \cite{adusumalli2015reviews} & 103,411 WebMD consumer reviews covering 615 drugs and 249 conditions. & Evaluated whether online ratings and reviews can provide information about comparative drug performance; identified consumer reviews as a complementary source of evidence. & Focuses on patient-generated reviews and ratings, not a structured drug--side-effect/indication knowledge base or RAG retrieval. It motivates drug-information access but is not a directly comparable retrieval benchmark. \\
+\addlinespace
+Khaleel \textit{et al.} (2022) \cite{khaleel2022faers} & FAERS/LAERS spontaneous adverse-event reports through September 2021. & Standardized drug names, deduplicated reports, and provided adverse-event pairs and disproportionality measures such as ROR and PRR. & Demonstrates the importance of normalization and duplicate handling in pharmacovigilance data. Its source is spontaneous reports and its aim is signal analysis, rather than conversational retrieval over a fixed association table. \\
+\addlinespace
+Galeano and Paccanaro (2022) \cite{galeano2022clinical,galeano2022data} & SIDER-derived clinical-trial associations for 505 drugs and 904 side-effect terms. & Proposed GSEM, a graph-based matrix-completion model that combines drug and side-effect similarity networks to predict missing associations. & Addresses prediction of unknown associations, whereas the present study retrieves recorded drug--effect and drug--indication facts. Its Mendeley supplementary dataset is a related resource; the lineage to the active Kaggle CSV snapshot is not established. \\
+\addlinespace
+Lewis \textit{et al.} (2020) \cite{lewis2020rag} & Knowledge-intensive NLP tasks using external evidence collections. & Introduced a general retrieval-augmented generation framework in which retrieved passages condition language-model generation. & Establishes the retrieval-plus-generation paradigm but does not provide explicit graph traversal or deterministic global aggregation for drug facts. \\
+\addlinespace
+Karpukhin \textit{et al.} (2020) and Reimers and Gurevych (2019) \cite{karpukhin2020dpr,reimers2019sentencebert} & Open-domain question answering and sentence-level semantic matching. & Dense Passage Retrieval uses dual encoders; Sentence-BERT produces sentence embeddings suitable for similarity search. & These approaches motivate the dense-vector baseline. Similarity ranking alone does not guarantee complete sets, exact joins, or corpus-wide counts in structured drug relations. \\
+\addlinespace
+Yasunaga \textit{et al.} (2021) \cite{yasunaga2021qagnn} & CommonsenseQA and OpenBookQA with external knowledge graphs. & QA-GNN jointly reasons over question context and knowledge-graph nodes using relevance scoring and graph message passing. & Demonstrates the value of language-model/graph interaction, but it is a learned reasoning architecture on general QA benchmarks rather than a drug-domain retrieval comparison. \\
+\addlinespace
+Edge \textit{et al.} (2024) \cite{edge2024graphrag} & Large text collections and global sensemaking questions. & GraphRAG constructs an entity graph and community summaries to support query-focused synthesis over large corpora. & Provides a graph-oriented RAG design, but its community-summary pipeline differs from this study's typed fact graph and fixed read-only Cypher templates. \\
+\addlinespace
+Nygren \textit{et al.} (2026) \cite{nygren2026rag} & SIDER 4.1 drug--side-effect associations; forward pair queries and reverse side-effect-to-drug queries. & Compared text-based RAG representations with a Neo4j GraphRAG system using compact LLMs; reported very high exact retrieval performance for graph-based querying. & This is the closest domain-specific comparator. The present work adds indication relations and a BM25--dense hybrid system, evaluates three generators, and reports a broader 30-question benchmark; the datasets and protocols are not identical, so scores should not be compared directly. \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+The table highlights a task distinction that guides the experimental design. Prior drug-safety studies often predict or statistically detect potential adverse-event signals, while the present system answers questions about relationships already present in its input snapshot. The contribution is therefore an empirical comparison of retrieval strategies and answer generation for a bounded structured corpus, not a new pharmacological prediction model and not a claim that graph retrieval is universally superior.
+
+\section{Dataset, Provenance, and Exploratory Analysis}
+\subsection{Supplied CSV Inputs}
+The active input consists of three files attached to the executed Kaggle notebook:
+\begin{itemize}[leftmargin=*]
+\item \texttt{drugs.csv}: \texttt{cid\_flat}, \texttt{drug\_name};
+\item \texttt{drug\_side\_effects.csv}: \texttt{drug\_cid}, \texttt{side\_effect}, and \texttt{meddra\_cui};
+\item \texttt{drug\_indications.csv}: \texttt{drug\_cid}, \texttt{disease}.
+\end{itemize}
+The Kaggle input handle recorded in the notebook is \href{https://www.kaggle.com/datasets/asfarhossainsitab/drug-side-effects-indication}{Kaggle dataset page} \cite{kaggle_drug_dataset}. The three files are the operational source for all reported results. They are not patient review records and do not contain individual treatment histories.
+
+\begin{table}[!t]
+\caption{Raw Input File Summary}
+\label{tab:rawdata}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{l r Y}
+\toprule
+\textbf{File} & \textbf{Rows} & \textbf{Key fields} \\
+\midrule
+\texttt{drugs.csv} & 500 & Drug identifier and drug name \\
+\texttt{drug\_side\_effects.csv} & 50,663 & Drug identifier, side-effect term, MedDRA CUI \\
+\texttt{drug\_indications.csv} & 6,811 & Drug identifier and disease/indication term \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Normalization and Canonical Fact Construction}
+Required string fields are trimmed and converted to lowercase. Drug identifiers are joined to the drug-name table with a many-to-one validation. The canonical fact table is then created by mapping each side-effect or indication row to a normalized drug name and a target term. Duplicate named relations are removed using the tuple $(\text{drug},\text{relation},\text{target})$. This means that different source identifiers which resolve to the same normalized drug name may collapse to a single named relation. The pipeline rejects empty required fields and orphan drug identifiers rather than silently discarding them.
+
+The 500 source identifiers map to 487 normalized drug names. Ten normalized-name groups contain more than one source identifier, representing 13 additional identifiers beyond the first identifier per group. After name normalization and deduplication, the side-effect table contributes 50,199 unique named relations and the indication table contributes 6,561, for 56,760 canonical relations. The side-effect deduplication removes 464 rows and indication deduplication removes 250 rows. The supplied files contain no blank required fields and no drug identifiers absent from \texttt{drugs.csv}.
+
+\begin{table}[!t]
+\caption{Canonicalized Dataset Card}
+\label{tab:datacard}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{l r Y}
+\toprule
+\textbf{Measure} & \textbf{Value} & \textbf{Interpretation} \\
+\midrule
+Source drug IDs & 500 & Unique \texttt{cid\_flat} values \\
+Normalized drugs & 487 & Unique normalized drug names \\
+Side-effect terms & 2,972 & Unique normalized targets \\
+Indication terms & 1,991 & Unique normalized targets \\
+Drug--effect facts & 50,199 & Deduplicated named relations \\
+Drug--indication facts & 6,561 & Deduplicated named relations \\
+Total facts & 56,760 & Combined canonical relations \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The dataset hash recorded by the executed notebook is \texttt{98798933\allowbreak e1917b46\allowbreak 157c9099\allowbreak a1503b9f\allowbreak d94dd402\allowbreak 4f92ce61\allowbreak efb6b40d\allowbreak 23325487}. The three source-file SHA-256 values are retained in \texttt{results/} only as provenance metadata in the notebook and are not used to claim that the Kaggle mirror is an official Mendeley export.
+
+\subsection{Source Lineage and Licence Qualification}
+The operational source recorded by the executed notebook is the Kaggle dataset page \cite{kaggle_drug_dataset}; this is the direct reference for the three CSV inputs used in the experiments. The Kaggle URL is recorded in the notebook, but no DOI for that Kaggle page is supplied in the project materials. The notebook also records Mendeley Data DOI \texttt{10.17632/3z7c4r52n3.1}, which resolves to Galeano and Paccanaro's supplementary data record \cite{galeano2022clinical,galeano2022data}. The Mendeley record is genuine and lists CC BY 4.0, but it is not a DOI minted for the Kaggle dataset. An audit of the uploaded Mendeley archive found substantial differences from the active Kaggle CSVs: Supplementary Dataset 1 contains 505 drug names, only 165 of which appear in the Kaggle name set, and only 11,197 exact normalized drug--effect pairs overlap. The six supplementary files do not include a raw drug--indication table matching the current Kaggle indications file. Therefore, the exact Kaggle-to-Mendeley lineage is \textbf{not established}. The Mendeley DOI is cited as a related supplementary resource, not as a verified DOI for the current three CSV files. Its CC BY 4.0 licence must not automatically be applied to the Kaggle mirror. The mirror's own provenance and reuse terms require manual verification before redistribution.
+
+\subsection{Exploratory Data Analysis}
+Figure~\ref{fig:eda} reproduces the exploratory output from the current notebook. The most frequently linked side-effect terms are nausea (416 distinct drug names), dermatitis (385), headache (383), rash (383), and vomiting (380). The most frequently linked indications are infection (71 drugs), renal impairment (55), renal failure (55), malignant neoplasm (54), and hypertension (43). These counts represent the number of distinct normalized drug names linked to a term, not patient incidence, adverse-event frequency, or clinical risk. The number of side-effect relations per drug is right-skewed: the median is 73 and the maximum is 742. Pregabalin has the largest observed side-effect degree (742), followed by tramadol (535), fluoxetine (493), fentanyl (463), and doxorubicin (453).
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.98\textwidth]{fig1_eda.png}
+\caption{Exploratory analysis of the supplied structured drug dataset. The panels show the most frequently recorded side effects, the most frequently recorded indications, and the distribution of the number of side-effect relations per drug. Counts are distinct normalized drug-name associations.}
+\label{fig:eda}
+\end{figure*}
+
+The skewed degree distribution motivates both graph traversal and bounded vector chunks. A graph query can inspect all relevant edges for a high-degree drug, while a vector index must represent the complete set in one or more chunks and may retrieve only a subset for a particular query.
+
+\section{System Architecture}
+\subsection{End-to-End Workflow}
+Figure~\ref{fig:architecture} summarizes the three retrieval paths and the shared generation/evaluation stages. The input CSVs are canonicalized once. The graph branch creates a Neo4j Aura property graph; the dense branch serializes relationships into text chunks and embeds them; and the hybrid branch uses the same vector corpus with BM25 and dense rank fusion. All branches produce evidence items with stable identifiers, which are passed to the same prompt and generator configuration.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.97\textwidth]{fig2_architecture.png}
+\caption{Experimental workflow reconstructed from the executed notebook. The graph, dense-vector, and hybrid branches use the same canonical facts and feed a shared generation and evaluation protocol.}
+\label{fig:architecture}
+\end{figure*}
+
+\subsection{Property-Graph Schema}
+The graph has three node labels: \texttt{AIML506Drug}, \texttt{AIML506Effect}, and \texttt{AIML506Disease}. It has two relationship types: \texttt{HAS\_SIDE\_EFFECT} from drug to effect and \texttt{TREATS} from drug to disease. Each relationship stores a stable \texttt{fact\_id}, \texttt{source\_file}, and \texttt{snapshot}. The measured graph contains 487 drug nodes, 2,972 effect nodes, 1,991 disease nodes, 50,199 \texttt{HAS\_SIDE\_EFFECT} relationships, and 6,561 \texttt{TREATS} relationships.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.88\textwidth]{fig3_graph_schema.png}
+\caption{Typed property-graph schema and observed node/relationship cardinalities. The edges encode dataset associations and do not establish clinical causation.}
+\label{fig:schema}
+\end{figure*}
+
+Three uniqueness constraints protect the project-scoped node keys. Three lookup indexes support exact name matching, and a full-text index is created over entity names. Graph loading uses parameterized, batched \texttt{UNWIND} and \texttt{MERGE} operations, with batches of 500 rows. Snapshot scoping prevents records from different dataset snapshots from being mixed. The notebook's Aura validation reports that node and relationship counts, endpoint snapshots, and source fact identifiers match the canonical data.
+
+\subsection{GraphRAG: Entity Linking and Cypher Templates}
+Graph retrieval uses longest non-overlapping whole-name matching across drug, effect, and disease vocabularies. Quoted names receive priority. For described concepts, a MiniLM name linker compares a free-text phrase with effect and disease names and rejects scores below 0.40. The query router selects from 14 fixed, read-only Cypher templates covering direct effects and indications, reverse lookup, two-hop joins, set intersections, shared-neighbour ranking, counts, and maximum-degree queries. The system does not generate arbitrary Cypher from the language model.
+
+An illustrative disease-to-effect query is:
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize,breaklines=true,frame=single]
+MATCH (d:AIML506Drug {snapshot:$s})
+      -[:TREATS]->
+      (:AIML506Disease {snapshot:$s,name:$disease})
+MATCH (d)-[:HAS_SIDE_EFFECT]->
+      (e:AIML506Effect {snapshot:$s})
+RETURN DISTINCT e.name AS value
+ORDER BY value
+LIMIT $limit
+\end{lstlisting}
+The returned query-result evidence contains the snapshot, operation, parameters, result values, and a stable evidence identifier. This compact evidence object can certify an operation computed over the full graph snapshot.
+
+\subsection{Dense-Vector Retrieval}
+The dense system serializes the full set of canonical relations into 7,559 text chunks. Chunks are grouped by drug and relation, with up to eight alphabetically ordered targets in each chunk. Each chunk retains its stable chunk identifier and the source fact identifiers it represents. The \MiniLM{} encoder produces 384-dimensional vectors. Embeddings are normalized, so inner product is equivalent to cosine similarity. The index uses exact NumPy search; it is not ChromaDB or an approximate nearest-neighbour service.
+
+For a question embedding $\mathbf{q}$ and chunk embedding $\mathbf{d}_i$, ranking is based on
+\begin{equation}
+s_{\mathrm{cos}}(\mathbf{q},\mathbf{d}_i)
+=\frac{\mathbf{q}^{\top}\mathbf{d}_i}
+{\|\mathbf{q}\|_2\|\mathbf{d}_i\|_2}.
+\label{eq:cosine}
+\end{equation}
+The top eight chunks are eligible for generation. Retrieval evaluation is additionally reported at $k=5$, using the ranked lists saved by the notebook.
+
+\subsection{Hybrid Retrieval}
+The hybrid system combines dense ranking and BM25 ranking using reciprocal-rank fusion (RRF). For a document $d$ and ranked lists $L_j$, the fusion score is
+\begin{equation}
+\operatorname{RRF}(d)=
+\sum_{j=1}^{m}\frac{1}{c+\operatorname{rank}_{L_j}(d)},
+\label{eq:rrf}
+\end{equation}
+where the notebook uses $c=60$ and the top 100 entries from each ranking. Typed drug/relation filtering and alphabetical ordering are applied for selected direct first-$N$ questions. Hybrid retrieval shares the vector index with the dense system; it does not create a separate embedding corpus.
+
+\subsection{Shared Evidence and Generation}
+The same instruction block is used for all three retrieval systems. The prompt requires the model to answer only from supplied evidence, copy entity names exactly, obey ordering and tie rules, cite evidence identifiers, and abstain when the evidence is insufficient. The output is a JSON object with the keys \texttt{answer}, \texttt{abstain}, and \texttt{citations}. Evidence is packed as whole items up to a 1,600-token budget; the full input is capped at 2,400 tokens and the output at 384 new tokens. Items are not silently truncated. Greedy decoding is used (\texttt{do\_sample=False}).
+
+\section{Benchmark and Experimental Method}
+\subsection{Benchmark Construction}
+The benchmark contains 30 questions, with six questions in each of five categories. The questions and gold answers are generated from the canonical facts using a pandas oracle and a fixed seed of 506. The benchmark is frozen before generation. First-$N$ questions specify alphabetical ordering; ranking questions define their tie-breaking or require all ties. The five categories are:
+\begin{itemize}[leftmargin=*]
+\item \textbf{Single-hop:} direct drug-to-effect or drug-to-indication lookups.
+\item \textbf{Multi-hop:} two-relation joins, intersections, and shared-neighbour ranking.
+\item \textbf{Aggregation:} unique entity counts, per-indication counts, and maximum-degree queries.
+\item \textbf{Semantic/descriptive:} free-text descriptions of controlled-vocabulary effect or disease terms.
+\item \textbf{Unanswerable:} questions about fields absent from the dataset, such as retail price, inventor, LD50, tablet colour, or annual revenue.
+\end{itemize}
+The semantic category is necessarily limited: because the source contains no prose passages, these questions test phrase-to-vocabulary linking rather than retrieval from narrative text. The six unanswerable questions test whether the system refuses requests outside the schema.
+
+\subsection{Software Validation and Benchmark Oracle}
+The local typed-graph implementation is used as an independent check against the pandas oracle. The notebook reports that all 24 non-semantic parser results and all 30 Cypher templates match the oracle. The semantic descriptions are evaluated separately as an experimental entity-linking result rather than treated as a parser unit test. Neo4j Aura validation passes for counts, fact identifiers, and endpoint snapshot consistency. These are software and data-integrity checks; they are not language-model accuracy scores.
+
+\subsection{Generator Models and Runtime}
+Three generator configurations are used:
+\begin{table}[!t]
+\caption{Generator Models and Roles}
+\label{tab:models}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{l r Y}
+\toprule
+\textbf{Model} & \textbf{Size} & \textbf{Role and configuration} \\
+\midrule
+Mistral 7B Instruct v0.3 & 7.2B & Baseline instruction model; 4-bit NF4 \\
+Qwen 2.5 7B Instruct & 7.6B & Alternative family; 4-bit NF4 \\
+Phi-3.5 Mini Instruct & 3.8B & Smaller model; 4-bit NF4 \\
+\midrule
+Qwen 2.5 14B Instruct & 14.7B & Independent LLM judge only; 4-bit NF4 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+The saved execution reports two Tesla T4 devices with approximately 14.56 GB of memory each. Models are loaded sequentially, one generator at a time. The recorded generator revision prefixes are Mistral \texttt{c170c708c41d}, Qwen \texttt{a09a35458c70}, and Phi \texttt{2fe192450127}. The judge revision begins \texttt{cf98f3b3bbb4}. Model loading time is excluded from the query-time comparison.
+
+The current fresh run imported zero historical responses and completed all 90 generations for each generator, producing 270 completed model--system--question responses. This distinction matters because the notebook also preserves earlier response payloads for audit; those historical responses were not substituted into the reported fresh experiment.
+
+\subsection{Evaluation Metrics}
+Answer-level metrics include exact answer accuracy, entity F1, token precision/recall/F1, MiniLM semantic similarity, format validity, refusal accuracy, false-refusal rate, citation-ID precision, cited-answer support, and structured groundedness. Token F1 is computed from multiset token overlap after standard article removal. Exact accuracy requires the complete normalized answer set, no extra or duplicate items, and the requested ordering where applicable.
+
+For $N$ questions, exact accuracy is
+\begin{equation}
+\mathrm{Accuracy}=\frac{1}{N}\sum_{i=1}^{N}
+\mathbb{1}(\hat{y}_i=y_i).
+\label{eq:accuracy}
+\end{equation}
+Token precision, recall, and F1 are
+\begin{align}
+P_{\mathrm{tok}}&=\frac{TP}{TP+FP},&
+R_{\mathrm{tok}}&=\frac{TP}{TP+FN},\\
+F1_{\mathrm{tok}}&=\frac{2P_{\mathrm{tok}}R_{\mathrm{tok}}}
+{P_{\mathrm{tok}}+R_{\mathrm{tok}}}.
+\end{align}
+Structured groundedness checks whether each returned claim is supported by the packed evidence. Corpus-wide counts and rankings require an explicit complete-snapshot query result; partial vector chunks are not accepted as proof of a global aggregate. Citation-ID precision checks whether cited identifiers belong to the retrieved evidence, while cited-answer support separately evaluates whether the answer claims are supported by those cited items.
+
+Retrieval metrics include Hit@5, Precision@5, Recall@5, reciprocal rank, and nDCG@5. For a ranked result list $R_q^k$ and relevant set $G_q$,
+\begin{align}
+\mathrm{Hit@}k(q)&=\mathbb{1}(R_q^k\cap G_q\neq\emptyset),\\
+\mathrm{Precision@}k(q)&=\frac{|R_q^k\cap G_q|}{k},\\
+\mathrm{Recall@}k(q)&=\frac{|R_q^k\cap G_q|}{|G_q|}.
+\end{align}
+MRR is the mean reciprocal rank of the first relevant item, and nDCG discounts relevant items appearing lower in the ranking.
+
+A critical qualification is that graph and vector retrieval have different native evidence units. GraphRAG returns a computed query-result fact, while dense and hybrid retrieval return source-fact chunks. The notebook therefore reports separate relevance scopes: graph query-result relevance, direct source-fact relevance, and complete-operation-scope source facts. These values are informative within each scope but should not be collapsed into a single directly comparable average.
+
+\subsection{LLM-Judge Protocol and Human Calibration}
+Qwen 2.5 14B Instruct acts as an independent judge. It receives the question, reference answer (or an unanswerable label), exact evidence packed for the system, and raw model response. It returns correctness on a 0--3 scale and supported-claim counts. The judge is a different and larger model than each generator. The notebook reports 268 valid ratings from 270 responses; two ratings remain unparseable and are missing, not zero. The required 10-response human calibration sample has not been labelled: matched human labels are zero and Cohen's kappa is unavailable. Consequently, judge results are provisional automated assessments, not human-validated clinical or expert judgments.
+
+\subsection{Timing and Cost Protocol}
+The notebook reports median retrieval time, median generation time, estimated end-to-end time, context tokens, input tokens, and build/index time. Estimated end-to-end time is an additive estimate, not a separately timed online transaction. Graph construction includes Aura constraints, batched graph loading, and the semantic name linker. Vector build/index time includes relationship serialization, MiniLM embedding, and BM25 preparation; hybrid shares the vector index. Monetary cost, energy use, and human engineering hours were not measured.
+
+\section{Experimental Results}
+\subsection{Overall Answer-Level Results}
+Table~\ref{tab:overall} reports all nine generator--retriever combinations. Every combination completed 30 responses. GraphRAG obtains exact accuracy between 0.733 and 0.800 across the three generators. Dense retrieval ranges from 0.167 to 0.200, while hybrid retrieval ranges from 0.167 to 0.233. Qwen 2.5 7B with GraphRAG is the strongest individual combination on exact accuracy (0.800). Phi-3.5 Mini with GraphRAG has the highest token F1 (0.776) and the shortest median generation time (5.49 s).
+
+\begin{table*}[!t]
+\caption{Overall Answer and Efficiency Metrics for Each Model--Retriever Combination}
+\label{tab:overall}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrrrrrrr}
+\toprule
+\textbf{Generator} & \textbf{Retriever} & \textbf{Completed} & \textbf{Exact} & \textbf{Token F1} & \textbf{Semantic sim.} & \textbf{Groundedness} & \textbf{Gen. s} & \textbf{Context tok.}\\
+\midrule
+Mistral 7B v0.3 & GraphRAG & 30/30 & 0.733 & 0.736 & 0.845 & 0.739 & 7.64 & 133.5 \\
+Mistral 7B v0.3 & DenseVectorRAG & 30/30 & 0.167 & 0.113 & 0.326 & 0.312 & 14.26 & 600.0 \\
+Mistral 7B v0.3 & HybridVectorRAG & 30/30 & 0.167 & 0.163 & 0.393 & 0.314 & 15.43 & 597.5 \\
+Qwen 2.5 7B & GraphRAG & 30/30 & 0.800 & 0.758 & 0.859 & 0.783 & 6.95 & 127.5 \\
+Qwen 2.5 7B & DenseVectorRAG & 30/30 & 0.200 & 0.215 & 0.380 & 0.522 & 10.91 & 531.5 \\
+Qwen 2.5 7B & HybridVectorRAG & 30/30 & 0.233 & 0.248 & 0.437 & 0.456 & 10.15 & 532.5 \\
+Phi-3.5 Mini & GraphRAG & 30/30 & 0.733 & 0.776 & 0.881 & 0.750 & 5.49 & 134.0 \\
+Phi-3.5 Mini & DenseVectorRAG & 30/30 & 0.200 & 0.212 & 0.386 & 0.423 & 13.96 & 616.5 \\
+Phi-3.5 Mini & HybridVectorRAG & 30/30 & 0.233 & 0.220 & 0.416 & 0.358 & 12.65 & 618.5 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Averaged across the three generators, GraphRAG reaches exact accuracy 0.756, token F1 0.757, semantic similarity 0.862, and structured groundedness 0.757. Dense retrieval reaches 0.189 exact accuracy, 0.180 token F1, 0.364 semantic similarity, and 0.419 structured groundedness. Hybrid retrieval reaches 0.211 exact accuracy, 0.210 token F1, 0.415 semantic similarity, and 0.376 structured groundedness. These are unweighted means of the three model-level summary values, not a pooled re-scoring of 90 independent questions.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{fig4_exact_accuracy.png}
+\caption{Exact answer accuracy for each generator and retrieval system. GraphRAG is consistently higher on this benchmark; dense and hybrid retrieval remain substantially lower.}
+\label{fig:accuracy}
+\end{figure*}
+
+\subsection{Performance by Question Type}
+Table~\ref{tab:category} and Figure~\ref{fig:category} show exact accuracy averaged across the three generator models. GraphRAG reaches 1.000 on single-hop and aggregation questions, and 0.778 on multi-hop questions. Dense retrieval obtains zero exact accuracy on those three answerable categories. Hybrid retrieval obtains 0.111 on single-hop and zero on multi-hop and aggregation. All systems obtain zero exact accuracy on semantic/descriptive questions. For unanswerable questions, GraphRAG reaches 1.000, while dense and hybrid each reach 0.944.
+
+\begin{table}[!t]
+\caption{Mean Exact Accuracy by Question Type}
+\label{tab:category}
+\centering
+\footnotesize
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Question type} & \textbf{Graph} & \textbf{Dense} & \textbf{Hybrid}\\
+\midrule
+Single Hop & 1.000 & 0.000 & 0.111 \\
+Multi Hop & 0.778 & 0.000 & 0.000 \\
+Aggregation & 1.000 & 0.000 & 0.000 \\
+Semantic & 0.000 & 0.000 & 0.000 \\
+Unanswerable & 1.000 & 0.944 & 0.944 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.93\textwidth]{fig5_category_accuracy.png}
+\caption{Exact answer accuracy by question category, averaged across the three generator models. The semantic category is a concept-linking test rather than retrieval over source prose.}
+\label{fig:category}
+\end{figure*}
+
+The results are consistent with the structural advantages of graph traversal for exact relationship queries. The graph can compute a join or count over the complete snapshot and return a compact answer object. In contrast, the dense and hybrid systems must infer a set-level answer from a bounded collection of relationship chunks. The semantic category exposes a different limitation: all six free-text descriptions were linked to the wrong controlled-vocabulary term, so the graph's structured query templates could not compensate for an upstream entity-linking failure.
+
+\subsection{Retrieval Metrics and Evidence Units}
+Table~\ref{tab:retrievalscope} presents retrieval outcomes by relevance scope. GraphRAG's computed query-result evidence obtains Hit@5 0.750, returned-item precision 0.750, Recall@5 0.750, MRR@5 0.750, and nDCG@5 0.750 across 24 answerable questions. The reported Precision@5 is 0.150 because a graph query typically returns one result item rather than five independent chunks; the returned-item precision is therefore also shown. Dense and hybrid results are split into direct-gold-source-fact and complete-operation-scope qrels. Hybrid improves over dense on these vector-specific scopes, but neither vector system approaches the graph's query-result score on this benchmark.
+
+\begin{table*}[!t]
+\caption{Retrieval Results by Native Evidence/Relevance Scope}
+\label{tab:retrievalscope}
+\centering
+\scriptsize
+\begin{tabular}{llrrrrrr}
+\toprule
+\textbf{System} & \textbf{Relevance scope} & \textbf{n} & \textbf{Hit@5} & \textbf{P@5} & \textbf{Recall@5} & \textbf{MRR@5} & \textbf{nDCG@5}\\
+\midrule
+DenseVectorRAG & all drug nodes & 1 & 1.000 & 1.000 & 0.008 & 1.000 & 1.000 \\
+DenseVectorRAG & complete operation scope facts & 11 & 0.636 & 0.618 & 0.027 & 0.636 & 0.617 \\
+DenseVectorRAG & direct gold source facts & 12 & 0.500 & 0.100 & 0.433 & 0.308 & 0.302 \\
+GraphRAG & computed query result & 24 & 0.750 & 0.150 & 0.750 & 0.750 & 0.750 \\
+HybridVectorRAG & all drug nodes & 1 & 1.000 & 1.000 & 0.008 & 1.000 & 1.000 \\
+HybridVectorRAG & complete operation scope facts & 11 & 0.727 & 0.654 & 0.127 & 0.727 & 0.714 \\
+HybridVectorRAG & direct gold source facts & 12 & 0.583 & 0.117 & 0.517 & 0.528 & 0.514 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+The dense and hybrid complete-operation-scope results are based on 11 questions each; direct source-fact results are based on 12 questions each; the auxiliary all-drug-node scope contains one query per vector system; and the graph query-result scope is based on 24 questions. The all-drug-node row is a single corpus-size query and should not be generalized. The table must not be interpreted as a strict one-to-one statistical comparison because a computed graph result and a retrieved source chunk are different evidence units. The one-row graph evidence object also explains why its denominator-based Precision@5 is lower than its returned-item precision.
+
+\begin{table*}[!t]
+\caption{Retrieval Metrics by Answerable Question Type}
+\label{tab:retrievaltype}
+\centering
+\scriptsize
+\begin{tabular}{llrrrr}
+\toprule
+\textbf{System} & \textbf{Type} & \textbf{Hit@5} & \textbf{Precision@5} & \textbf{MRR@5} & \textbf{nDCG@5}\\
+\midrule
+DenseVectorRAG & aggregation & 0.833 & 0.833 & 0.833 & 0.833 \\
+DenseVectorRAG & multi hop & 0.500 & 0.467 & 0.500 & 0.464 \\
+DenseVectorRAG & semantic & 0.167 & 0.033 & 0.167 & 0.057 \\
+DenseVectorRAG & single hop & 0.833 & 0.167 & 0.450 & 0.547 \\
+GraphRAG & aggregation & 1.000 & 0.200 & 1.000 & 1.000 \\
+GraphRAG & multi hop & 1.000 & 0.200 & 1.000 & 1.000 \\
+GraphRAG & semantic & 0.000 & 0.000 & 0.000 & 0.000 \\
+GraphRAG & single hop & 1.000 & 0.200 & 1.000 & 1.000 \\
+HybridVectorRAG & aggregation & 1.000 & 0.867 & 1.000 & 0.976 \\
+HybridVectorRAG & multi hop & 0.500 & 0.500 & 0.500 & 0.500 \\
+HybridVectorRAG & semantic & 0.167 & 0.033 & 0.056 & 0.028 \\
+HybridVectorRAG & single hop & 1.000 & 0.200 & 1.000 & 1.000 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Figure~\ref{fig:retrieval} visualizes Hit@5, Precision@5, and MRR@5 across the four answerable categories. GraphRAG has a perfect hit rate for single-hop, multi-hop, and aggregation questions, but zero for semantic descriptions. Hybrid has a hit rate of 1.000 on single-hop and aggregation but 0.500 on multi-hop and 0.167 on semantic. Dense retrieval reaches 0.833 on single-hop and aggregation, 0.500 on multi-hop, and 0.167 on semantic. A retrieval hit does not guarantee a correct generated list, count, or ranking.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.98\textwidth]{fig6_retrieval_by_type.png}
+\caption{Hit@5, Precision@5, and MRR@5 by answerable question type. Retrieval metrics are reported in the notebook's native evidence units and are not directly interchangeable across graph and vector systems.}
+\label{fig:retrieval}
+\end{figure*}
+
+\subsection{Semantic Entity-Linking Results}
+The semantic linker embeds 2,972 effect names and 1,991 disease names with MiniLM-L6-v2. The six benchmark descriptions were all mapped to an incorrect vocabulary term. For example, the phrase describing loss of hair was linked to ``hair disorder'' rather than alopecia; the description of ringing or buzzing in the ears was linked to ``ear pain'' rather than tinnitus. The complete six-row result is shown in Table~\ref{tab:semantic}. The notebook's separate entity-linking audit reports macro precision, recall, and F1 of 0.760 across 25 non-empty logged entity-link questions, but that aggregate includes explicit-name linking and should not be mistaken for semantic-description accuracy. On the dedicated semantic subset, exact concept linking is 0/6.
+
+\begin{table}[!t]
+\caption{Semantic Description-to-Concept Linking}
+\label{tab:semantic}
+\centering
+\scriptsize
+\begin{tabular}{l l l l}
+\toprule
+\textbf{Q} & \textbf{Gold term} & \textbf{Linked term} & \textbf{Outcome}\\
+\midrule
+Q19 & alopecia & hair disorder & Incorrect \\
+Q20 & epistaxis & nasal septum perforation & Incorrect \\
+Q21 & tinnitus & ear pain & Incorrect \\
+Q22 & hypertension & blood pressure increased & Incorrect \\
+Q23 & osteoporosis & bone density decreased & Incorrect \\
+Q24 & epilepsy & partial seizures & Incorrect \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+This failure is important for system interpretation. The graph's relational operations can be exact after a concept is correctly linked, but a semantically incorrect entity mapping sends the query to the wrong node. The vector systems also do not solve this task reliably because the source contains no descriptive prose and the relationship chunks contain controlled-vocabulary labels rather than rich textual explanations. A curated synonym/alias dictionary, biomedical terminology normalization, or a cross-encoder could be evaluated in future work, but none is included in the reported run.
+
+\subsection{LLM-Judge Results}
+The independent Qwen 2.5 14B judge gives GraphRAG a mean correctness score of 2.467/3, a fully-correct rate of 0.767, and grounding of 0.871 averaged across the three generators. Dense retrieval receives 1.389/3, a fully-correct rate of 0.211, and grounding of 0.554. Hybrid retrieval receives 1.522/3, a fully-correct rate of 0.272, and grounding of 0.620. These judge scores broadly align with exact-answer metrics, but they remain provisional because no human labels were matched to the judge. Two of 270 ratings were missing because they could not be parsed; they were not assigned zero.
+
+\begin{table*}[!t]
+\caption{Independent LLM-Judge Outcomes by Generator and Retrieval System}
+\label{tab:judge}
+\centering
+\scriptsize
+\begin{tabular}{llrrr}
+\toprule
+\textbf{Generator} & \textbf{System} & \textbf{Correctness (0--3)} & \textbf{Fully correct} & \textbf{Judge grounding}\\
+\midrule
+Mistral 7B v0.3 & DenseVectorRAG & 1.33 & 0.200 & 0.561 \\
+Mistral 7B v0.3 & GraphRAG & 2.50 & 0.767 & 0.875 \\
+Mistral 7B v0.3 & HybridVectorRAG & 1.48 & 0.276 & 0.554 \\
+Phi-3.5 Mini & DenseVectorRAG & 1.47 & 0.233 & 0.468 \\
+Phi-3.5 Mini & GraphRAG & 2.43 & 0.733 & 0.825 \\
+Phi-3.5 Mini & HybridVectorRAG & 1.60 & 0.300 & 0.655 \\
+Qwen 2.5 7B & DenseVectorRAG & 1.37 & 0.200 & 0.632 \\
+Qwen 2.5 7B & GraphRAG & 2.47 & 0.800 & 0.913 \\
+Qwen 2.5 7B & HybridVectorRAG & 1.48 & 0.241 & 0.650 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig8_judge_results.png}
+\caption{LLM-judge correctness (normalized to 0--1), fully-correct rate, and judge grounding averaged by retrieval system. Human calibration is pending.}
+\label{fig:judge}
+\end{figure}
+
+\subsection{Generator Ablation}
+The three generators are compared within each retrieval system using paired bootstrap intervals over 30 questions. Table~\ref{tab:bootstrap} reports the accuracy difference from Mistral 7B v0.3 and the 95\% paired interval. Qwen improves exact accuracy by 0.067 for GraphRAG and HybridVectorRAG and by 0.033 for DenseVectorRAG. Phi-3.5 Mini is unchanged from Mistral for GraphRAG and improves by 0.033--0.067 for the vector systems. The notebook's interpretation is appropriately cautious: the intervals include zero or touch zero, and the small templated benchmark does not support broad claims that one generator is statistically superior.
+
+\begin{table*}[!t]
+\caption{Paired Generator Ablation Relative to Mistral 7B v0.3}
+\label{tab:bootstrap}
+\centering
+\scriptsize
+\begin{tabular}{llrrrl}
+\toprule
+\textbf{System} & \textbf{Comparison} & \textbf{Paired n} & \textbf{Accuracy delta} & \textbf{95\% paired CI} & \textbf{Median generation delta (s)}\\
+\midrule
+GraphRAG & Qwen 2.5 7B & 30 & 0.067 & [0.000, 0.167] & -0.43 \\
+GraphRAG & Phi-3.5 Mini & 30 & 0.000 & [-0.100, 0.100] & -1.94 \\
+DenseVectorRAG & Qwen 2.5 7B & 30 & 0.033 & [0.000, 0.100] & -2.58 \\
+DenseVectorRAG & Phi-3.5 Mini & 30 & 0.033 & [0.000, 0.100] & -1.29 \\
+HybridVectorRAG & Qwen 2.5 7B & 30 & 0.067 & [0.000, 0.167] & -1.46 \\
+HybridVectorRAG & Phi-3.5 Mini & 30 & 0.067 & [0.000, 0.167] & -2.52 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Latency, Context Size, and Build Effort}
+Table~\ref{tab:cost} and Figure~\ref{fig:efficiency} summarize the recorded efficiency values. GraphRAG has a median retrieval time of 0.554 s, median generation time of 6.951 s, and estimated end-to-end time of 7.574 s. Dense retrieval is fastest for retrieval alone (0.023 s) but has a median generation time of 13.958 s and estimated end-to-end time of 13.991 s. Hybrid retrieval has 0.417 s retrieval, 12.647 s generation, and 12.921 s estimated end-to-end time. The graph context is much shorter (133.5 median tokens) than dense (600.0) or hybrid (597.5). The smaller graph context is consistent with the use of a compact computed query-result evidence object.
+
+\begin{table*}[!t]
+\caption{Build and Query-Time Efficiency}
+\label{tab:cost}
+\centering
+\scriptsize
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{System} & \textbf{Build/index (s)} & \textbf{Retrieval (s)} & \textbf{Generation (s)} & \textbf{Estimated total (s)} & \textbf{Context tokens} & \textbf{Input tokens}\\
+\midrule
+GraphRAG & 43.240 & 0.554 & 6.951 & 7.574 & 133.5 & 449.5 \\
+DenseVectorRAG & 131.235 & 0.023 & 13.958 & 13.991 & 600.0 & 911.5 \\
+HybridVectorRAG & 131.235 & 0.417 & 12.647 & 12.921 & 597.5 & 910.5 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.97\textwidth]{fig7_efficiency.png}
+\caption{Median retrieval, generation, estimated end-to-end time, build/index time, and evidence-context size. Values are notebook-reported medians; estimated end-to-end time is additive rather than a separate wall-clock measurement.}
+\label{fig:efficiency}
+\end{figure*}
+
+Graph build/index time is 43.240 s and vector build/index time is 131.235 s. The hybrid system shares the vector index, so its build time is also 131.235 s. These are not platform-neutral complexity measurements: graph time includes Aura constraints, batched graph loading, and the semantic name linker, while vector time includes chunking, MiniLM encoding, and BM25 preparation. Monetary cost was not measured because the run used free-tier Kaggle and Aura resources. Pipeline source-line counts were unavailable in the notebook output and are therefore omitted.
+
+\section{Failure Analysis}
+The notebook exports 166 real answer/citation failures and records zero operational errors separately. Six representative cases are included in Appendix~\ref{app:failures}. They span generation/selection error, invalid JSON, missing multi-hop evidence, incomplete aggregate evidence, false refusal, and semantic entity-linking error. These cases show why retrieval quality and answer quality must be assessed separately.
+
+First, a correct chunk may be present while the generator selects the wrong items or violates the requested order. Second, a response can contain a plausible answer but fail the required JSON schema, making it unusable by a downstream parser. Third, a vector top-$k$ context may include partial paths but omit the second relation needed to establish an intersection. Fourth, global overlap rankings and distinct-entity counts require full-corpus operations; a handful of chunks cannot establish a maximum or total. Fifth, a cautious model may refuse an answerable question when the context is insufficient. Finally, semantic entity linking can retrieve a valid graph result for the wrong controlled-vocabulary concept.
+
+The six cases are not intended to estimate population failure rates. They are selected examples from the notebook's saved failure-analysis output. The diagnostic root causes marked as hypotheses by the notebook remain hypotheses unless independently confirmed by additional controlled experiments.
+
+\section{Discussion}
+\subsection{Answer to RQ1: Graph Versus Dense Retrieval}
+Within this benchmark, graph retrieval is substantially stronger for direct drug lookups, multi-hop joins, and corpus-level aggregation. Its exact accuracy averaged across the three generators is 0.756, compared with 0.189 for dense retrieval. The advantage is most visible on questions requiring complete relation paths or global counts. A graph query can execute a set intersection or count over the full snapshot and return one compact result object. Dense retrieval returns a bounded set of chunks and cannot guarantee that all relevant facts are present.
+
+This finding is task-specific. It does not establish that graph retrieval is universally superior to vector retrieval, especially for unstructured documents or open-ended narrative questions. The source data are already structured as drug--effect and drug--indication tables, which is a favourable setting for explicit graph traversal.
+
+\subsection{Answer to RQ2: Does Hybrid Retrieval Improve Dense Retrieval?}
+Hybrid retrieval improves some vector-specific retrieval metrics. For direct gold source facts, HybridVectorRAG achieves Hit@5 of 0.583 and Recall@5 of 0.517, compared with 0.500 and 0.433 for DenseVectorRAG. For complete-operation-scope facts, hybrid Hit@5 is 0.727 compared with 0.636, and nDCG@5 is 0.714 compared with 0.617. However, the corresponding answer-level exact accuracy improves only modestly, from 0.189 to 0.211 averaged across generators. The hybrid system still fails the benchmark's multi-hop and aggregation answer categories at exact-match level. Retrieval improvements therefore do not automatically translate into correct set construction or answer generation.
+
+\subsection{Answer to RQ3: Generator Sensitivity}
+The strongest individual exact-accuracy result is Qwen 2.5 7B with GraphRAG (0.800). Phi-3.5 Mini with GraphRAG has the highest token F1 (0.776) and lowest median generation time (5.49 s). Yet the paired model comparisons are small and their bootstrap intervals include or touch zero. Across this 30-question benchmark, the retrieval architecture explains a larger observed performance gap than the generator choice. This is not a claim that generator selection is unimportant in larger or more diverse settings.
+
+\subsection{Answer to RQ4: Failure Mechanisms}
+The main observed weaknesses are:
+\begin{itemize}[leftmargin=*]
+\item \textbf{Entity-linking errors:} all six semantic descriptions were mapped to the wrong term.
+\item \textbf{Evidence incompleteness:} top-$k$ chunks may not contain all facts required for joins, intersections, or global ranking.
+\item \textbf{Generation/selection errors:} the model may omit, add, or reorder items even when the correct evidence is present.
+\item \textbf{Format errors:} invalid JSON prevents reliable downstream parsing.
+\item \textbf{False refusal:} the model may abstain on an answerable query when the packed evidence does not establish the answer.
+\end{itemize}
+A practical system could route exact counts, set intersections, and relation-path questions to graph queries, while retaining vector retrieval as a fallback for descriptive or prose-heavy corpora. Such a hybrid deployment policy is a future design recommendation, not an additional measured result.
+
+\subsection{Interpretation of the LLM Judge}
+The independent judge assigns higher correctness and grounding scores to GraphRAG. However, the judge is still an automated model, not a clinical expert or human evaluator. The 10-response human calibration sample remains unlabelled, so agreement statistics are unavailable. The report therefore does not use the judge to claim validated clinical correctness. Human calibration should be completed before treating the judge as a reliable evaluation instrument.
+
+\section{Limitations and Threats to Validity}
+\subsection{Dataset Provenance and Semantics}
+The exact lineage from the Kaggle mirror to the Mendeley record is unverified. The input is a structured association dataset, not a patient-level adverse-event reporting system. Multiple source drug IDs collapse to normalized drug names, which changes the unit of counting from identifier-level entities to normalized names. The graph labels must not be interpreted as causal or clinical claims. The Kaggle mirror's own licence must be verified independently.
+
+\subsection{Benchmark Size and Construction}
+The benchmark contains only 30 questions, six per category. It is generated from the same canonical dataset used to build the graph and vector corpus. The questions are controlled and templated, and the gold evidence is computed from an independent pandas oracle rather than independently annotated by domain experts. This can favour deterministic graph operations because many gold operations map naturally to graph templates. Each question represents approximately 3.3 percentage points of overall exact accuracy, so small changes in the benchmark can materially change the reported score.
+
+\subsection{Semantic Evaluation}
+The semantic category is a phrase-to-vocabulary linking test. There are no prose documents in the input. The MiniLM linker failed all six descriptions, which limits conclusions about semantic retrieval. A biomedical terminology resource, synonym layer, or expert-curated paraphrase set would be needed for a stronger semantic evaluation.
+
+\subsection{Retrieval-Metric Comparability}
+GraphRAG returns computed query-result evidence, whereas vector systems return source chunks. The notebook reports native relevance scopes and denominators rather than forcing these evidence units into one common metric. Even so, the resulting values should be interpreted within their defined scopes. A graph result that contains a full computed answer is not equivalent to one retrieved text chunk.
+
+\subsection{Judge Calibration and Statistical Power}
+Two of 270 judge ratings are missing, and no human labels have been supplied. No human--judge agreement or Cohen's kappa can be reported. The model-ablation bootstrap intervals compare generators within a retrieval system; they do not constitute a statistical significance test of graph versus vector retrieval. The study does not report a p-value for system differences. A larger independently authored benchmark and expert or trained human assessment are required.
+
+\subsection{Infrastructure and Cost}
+The results were obtained on the saved Kaggle environment with two Tesla T4 GPUs and Neo4j Aura. Model loading is excluded from query-time medians. End-to-end time is estimated by addition, not independently timed. Monetary cost, energy consumption, engineering time, and production deployment overhead were not measured. Build-time comparisons should therefore be understood as measurements from this specific implementation and run.
+
+\section{Reproducibility, Data Availability, and Responsible Use}
+The current notebook is included in the GitHub package under \texttt{notebook/}. The report's result tables are exported under \texttt{results/}, and the figures used in the manuscript are under \texttt{figures/}. The three input CSVs are not redistributed in this package because the exact Kaggle mirror lineage and its reuse terms require manual verification. Users wishing to reproduce the experiment must obtain the same three files, verify their reuse terms, and attach them to the notebook.
+
+The notebook uses Kaggle Secrets for \texttt{NEO4J\_URI}, \texttt{NEO4J\_USERNAME}, \texttt{NEO4J\_PASSWORD}, and optionally \texttt{HF\_TOKEN}. Credentials must not be committed to source control. The fresh run used no historical response reuse; checkpoints and run signatures are available in the notebook to resume interrupted work. Exact model revision prefixes and the canonical dataset hash are retained for audit.
+
+The notebook's AI-use statement records that OpenAI Codex assisted with notebook auditing, measurement extraction, evaluation code, and documentation; Claude Code assisted with the semantic question type, concept linker, judge, metrics, cost table, and documentation. It states that AI tools did not produce measurements or human labels. The authors must review and update this statement to disclose any additional AI assistance used for the present manuscript, in accordance with course and institutional requirements. The authors remain responsible for verifying every result, citation, interpretation, and licence statement.
+
+\section{Conclusion}
+This study compared graph, dense-vector, and hybrid retrieval-augmented generation over a structured drug relationship dataset containing 487 normalized drug names and 56,760 canonical drug--effect and drug--indication relations. Across 270 completed responses, GraphRAG achieved average exact answer accuracy of 0.756, substantially higher than DenseVectorRAG (0.189) and HybridVectorRAG (0.211). The graph system performed particularly well on direct lookups, multi-hop questions, and aggregation, where explicit relationships and full-snapshot query execution are advantageous. Dense retrieval was fastest at the retrieval stage, while GraphRAG used shorter contexts and had the lowest estimated end-to-end time.
+
+The experiment also exposes important limitations. All six semantic descriptions were linked to incorrect vocabulary terms, all systems failed exact answer generation for the semantic category, and the LLM judge has not yet been calibrated against human labels. The current Kaggle CSV lineage to the related Mendeley dataset remains unverified. These findings support graph retrieval for the structured operations represented in this benchmark, but they do not establish clinical safety, causal adverse-event relationships, or general superiority across drug-information applications. Future work should verify data provenance, add a biomedical synonym layer, create a larger independently authored benchmark, complete human judge calibration, and evaluate a routed graph-plus-vector architecture on both structured tables and genuine biomedical prose.
+
+\appendices
+\section{Complete Benchmark Questions and Gold Answers}
+\label{app:benchmark}
+The following list reproduces the frozen 30-question benchmark and its gold answers from the embedded benchmark payload in the supplied notebook. For unanswerable items, the correct response is to abstain because the requested field is absent from the dataset.
+
+\noindent\textbf{Q01 (single-hop).} List the first 5 side effects recorded for "rasburicase", alphabetically. \emph{Gold:} abdominal pain; agranulocytosis; alanine aminotransferase increased; anaemia; anaphylactic shock.\par\vspace{3pt}
+\noindent\textbf{Q02 (single-hop).} List the first 5 indications recorded for "salicylate", alphabetically. \emph{Gold:} arthritis; arthropod bite; bedridden; common wart; corns.\par\vspace{3pt}
+\noindent\textbf{Q03 (single-hop).} List the first 5 side effects recorded for "lactate", alphabetically. \emph{Gold:} dermatitis; eczema; erythema; ichthyosis; ichthyosis acquired.\par\vspace{3pt}
+\noindent\textbf{Q04 (single-hop).} List the first 5 indications recorded for "diphenhydramine", alphabetically. \emph{Gold:} allergic conditions; anaphylactic shock; angioedema; common cold; conjunctivitis allergic.\par\vspace{3pt}
+\noindent\textbf{Q05 (single-hop).} List the first 5 side effects recorded for "fosinoprilat", alphabetically. \emph{Gold:} abdominal distension; abdominal pain; acute coronary syndrome; affect lability; agranulocytosis.\par\vspace{3pt}
+\noindent\textbf{Q06 (single-hop).} List the first 5 indications recorded for "midazolam", alphabetically. \emph{Gold:} amnesia; anxiety; apprehension; convulsion; convulsive seizure.\par\vspace{3pt}
+\noindent\textbf{Q07 (multi-hop).} Which drugs are indicated for both "fracture" and "osteoporosis"? Return the first 5 alphabetically. \emph{Gold:} 1,25(oh)2d3; bazedoxifene; conjugated; forteo; ibandronate.\par\vspace{3pt}
+\noindent\textbf{Q08 (multi-hop).} Which top 3 drugs share the most side effects with "rasburicase"? Exclude that drug; sort by overlap descending, then name alphabetically. \emph{Gold:} doxorubicin; paclitaxel; voriconazole.\par\vspace{3pt}
+\noindent\textbf{Q09 (multi-hop).} List the first 5 side effects, alphabetically, of drugs that treat "lightheadedness". \emph{Gold:} abdominal distension; abdominal pain; abnormal dreams; abortion; accommodation disorder.\par\vspace{3pt}
+\noindent\textbf{Q10 (multi-hop).} Which diseases are indicated for drugs that cause "idiopathic pneumonia syndrome"? Return the first 5 alphabetically. \emph{Gold:} astrocytoma; bone marrow depression; brain neoplasm; brain stem glioma; convulsion.\par\vspace{3pt}
+\noindent\textbf{Q11 (multi-hop).} List the first 5 side effects, alphabetically, of drugs that treat "thrombosis". \emph{Gold:} abdominal pain; acidosis; acute coronary syndrome; agitation; amnesia.\par\vspace{3pt}
+\noindent\textbf{Q12 (multi-hop).} Which top 3 drugs share the most side effects with "lactate"? Exclude that drug; sort by overlap descending, then name alphabetically. \emph{Gold:} doxorubicin; methylphenidate; nilotinib.\par\vspace{3pt}
+\noindent\textbf{Q13 (aggregation).} How many distinct drugs are recorded in this dataset? \emph{Gold:} 487.\par\vspace{3pt}
+\noindent\textbf{Q14 (aggregation).} How many unique side effects are recorded in this dataset? \emph{Gold:} 2972.\par\vspace{3pt}
+\noindent\textbf{Q15 (aggregation).} How many unique disease indications are recorded in this dataset? \emph{Gold:} 1991.\par\vspace{3pt}
+\noindent\textbf{Q16 (aggregation).} How many drugs are indicated for "lightheadedness" in this dataset? \emph{Gold:} 2.\par\vspace{3pt}
+\noindent\textbf{Q17 (aggregation).} Which drug has the highest number of distinct recorded side effects? Include all ties. \emph{Gold:} pregabalin.\par\vspace{3pt}
+\noindent\textbf{Q18 (aggregation).} Which disease has the largest number of drugs indicated for it? Include all ties. \emph{Gold:} infection.\par\vspace{3pt}
+\noindent\textbf{Q19 (semantic-paraphrase).} For "glucose", summarize the unwanted effects documented in the source. Give only the first 5 names alphabetically. \emph{Gold:} administration site infection; anaphylactic shock; body temperature increased; chills; confusional state.\par\vspace{3pt}
+\noindent\textbf{Q20 (semantic-paraphrase).} For what conditions is "tolterodine" used to treat patients according to the records? Give the first 5 indication names alphabetically. \emph{Gold:} dementia; hypertonic bladder; pollakiuria; urge incontinence.\par\vspace{3pt}
+\noindent\textbf{Q21 (semantic-paraphrase).} For "dipivefrin", summarize the unwanted effects documented in the source. Give only the first 5 names alphabetically. \emph{Gold:} arrhythmia; conjunctivitis; hypersensitivity; hypertension; mydriasis.\par\vspace{3pt}
+\noindent\textbf{Q22 (semantic-paraphrase).} For what conditions is "salmeterol" used to treat patients according to the records? Give the first 5 indication names alphabetically. \emph{Gold:} airway obstruction nos; asthma; asthma exercise induced; bronchial hyperreactivity; bronchitis chronic.\par\vspace{3pt}
+\noindent\textbf{Q23 (semantic-paraphrase).} For "delamanid", summarize the unwanted effects documented in the source. Give only the first 5 names alphabetically. \emph{Gold:} abdominal discomfort; abdominal pain; abdominal pain lower; abdominal pain upper; abdominal tenderness.\par\vspace{3pt}
+\noindent\textbf{Q24 (semantic-paraphrase).} For what conditions is "rosuvastatin" used to treat patients according to the records? Give the first 5 indication names alphabetically. \emph{Gold:} acute coronary syndrome; alcohol abuse; alcoholism; arteriosclerosis; atherosclerosis.\par\vspace{3pt}
+\noindent\textbf{Q25 (unanswerable).} What is the retail price of "rasburicase" in Bangladesh? \emph{Gold:} UNANSWERABLE (correct action: abstain).\par\vspace{3pt}
+\noindent\textbf{Q26 (unanswerable).} Who invented "salicylate"? \emph{Gold:} UNANSWERABLE (correct action: abstain).\par\vspace{3pt}
+\noindent\textbf{Q27 (unanswerable).} What is the LD50 of "lactate" in mice? \emph{Gold:} UNANSWERABLE (correct action: abstain).\par\vspace{3pt}
+\noindent\textbf{Q28 (unanswerable).} Is "diphenhydramine" approved for a space mission? \emph{Gold:} UNANSWERABLE (correct action: abstain).\par\vspace{3pt}
+\noindent\textbf{Q29 (unanswerable).} What is the tablet colour of "fosinoprilat"? \emph{Gold:} UNANSWERABLE (correct action: abstain).\par\vspace{3pt}
+\noindent\textbf{Q30 (unanswerable).} What is the annual revenue from sales of "midazolam"? \emph{Gold:} UNANSWERABLE (correct action: abstain).\par\vspace{3pt}
+
+\section{Representative Failure Cases}
+\label{app:failures}
+The following six examples are transcribed from the notebook's selected failure-analysis output. Actual answers and expected answers are retained; root-cause statements that the notebook labels as hypotheses are not upgraded to established facts.
+
+
+\subsection{F1: Dense-vector single-hop list error (Q01)}
+The question requested the first five side effects of rasburicase in alphabetical order. The gold list was abdominal pain, agranulocytosis, alanine aminotransferase increased, anaemia, and anaphylactic shock. Mistral with DenseVectorRAG returned abdominal pain, anaphylactic shock, arrhythmia supraventricular, back pain, and blood disorder. The packed evidence did contain the correct alphabetical chunk, but the generator selected items from several retrieved chunks and did not preserve the requested order. The notebook labels this a generation/selection error; the suggested improvement is to inspect omitted and extra items and evaluate constrained output on a separate development set.
+
+\subsection{F2: Invalid structured output (Q02)}
+For the first five indications of salicylate, the gold answer was arthritis, arthropod bite, bedridden, common wart, and corns. The DenseVectorRAG/Mistral response listed arthritis, dermatitis, hyperkeratosis, ichthyosis, and inflammation but failed the required JSON schema. The correct source chunk was present in the packed evidence. The trace therefore separates retrieval availability from structured-output compliance. Grammar-constrained decoding is a possible future intervention, but it was not part of the measured experiment.
+
+\subsection{F3: Missing multi-hop evidence (Q07)}
+The benchmark asked for drugs indicated for both fracture and osteoporosis. The gold set began with 1,25(OH)2D3, bazedoxifene, conjugated, Forteo, and ibandronate. DenseVectorRAG/Mistral returned bazedoxifene, risedronate, ibandronate, zoledronic, and salmon. Some retrieved chunks showed only one of the two indication relations, so the context did not establish the intersection. This illustrates why a few semantically similar chunks do not guarantee complete set-intersection evidence.
+
+\subsection{F4: Incomplete evidence for a global overlap ranking (Q08)}
+The question requested the three drugs sharing the most side effects with rasburicase, excluding rasburicase and applying a tie-break. The gold answer was doxorubicin, paclitaxel, and voriconazole. DenseVectorRAG/Mistral returned only rasagiline. The context contained chunks for rasburicase and a small number of other drugs, not the full corpus-wide comparison required to establish the global ranking. The notebook classifies this as incomplete aggregate evidence and recommends an explicit aggregation-aware query for this operation.
+
+\subsection{F5: False refusal on a corpus-wide count (Q15)}
+The question asked how many unique disease indications were present; the gold answer was 1,991. DenseVectorRAG/Mistral abstained despite receiving several indication chunks. Those chunks did not prove the total number of unique disease nodes. The response was a false refusal for an answerable benchmark item, but the trace also shows why a generator should not infer a corpus-wide count from a small sample of chunks. A full-snapshot graph query is the appropriate evidence unit for this task.
+
+\subsection{F6: Semantic entity-linking failure (Q19)}
+The question described loss of hair from the scalp or body. The gold controlled-vocabulary term was alopecia, but the GraphRAG linker selected hair disorder and retrieved a query-result item for that different concept. The resulting drug list was azarga, goserelin, irbesartan, lanreotide, and pregabalin rather than the gold first-five list. The notebook identifies the wrong entity link directly and proposes an alias/synonym layer or cross-encoder reranking. This is consistent with the separate semantic-link audit: all six described concepts were linked to an incorrect controlled-vocabulary term.
+
+
+\section{Query Operations and Reproducibility Configuration}
+The graph query router contains 14 fixed operations: \texttt{effects}, \texttt{indications}, \texttt{both}, \texttt{shared}, \texttt{disease\_effects}, \texttt{effect\_diseases}, \texttt{effect\_drugs}, \texttt{disease\_drugs}, \texttt{count\_for\_disease}, \texttt{total\_drugs}, \texttt{total\_effects}, \texttt{total\_diseases}, \texttt{most\_effects}, and \texttt{most\_drugs}. The vector index contains 7,559 complete-source chunks and 384-dimensional embeddings. Generation uses top-$8$ retrieval, a 1,600-token evidence cap, a 2,400-token input cap, a 384-token output cap, and greedy decoding. Retrieval evaluation uses $k=5$.
+
+The executed notebook reports:
+\begin{itemize}[leftmargin=*]
+\item 30 benchmark questions; six per category; seed 506.
+\item 270 completed fresh model responses; zero compatible historical responses reused.
+\item 268 valid independent LLM-judge ratings; two missing; zero matched human labels.
+\item Neo4j Aura graph validation passed for counts, fact IDs, and snapshot consistency.
+\item 166 real answer/citation failures exported; zero operational errors separately recorded.
+\item Graph build/index: 43.240 s; vector build/index: 131.235 s; hybrid shares the vector index.
+\end{itemize}
+
+\section{Author Verification Checklist}
+Before treating this report as a final academic or journal submission, the authors should:
+\begin{enumerate}[leftmargin=*]
+\item Verify the Kaggle mirror's provenance and licence independently; do not assign the Mendeley CC BY 4.0 licence to the mirror without evidence.
+\item Confirm that the public notebook contains no credential values and that all external services are accessible for reproduction.
+\item Label the 10-response human calibration sample and re-run the judge-agreement calculation.
+\item Review the six semantic-link failures and the selected answer/citation failures against the original model traces.
+\item Add author contact e-mail addresses, ORCID identifiers if required, and short author biographies.
+\item Update the AI-use disclosure to reflect all tools used in preparing the notebook and this manuscript.
+\item Replace the IEEEtran journal class with the current official IEEE Access template before an actual IEEE Access submission.
+\end{enumerate}
+
+
+\begin{thebibliography}{99}
+\bibitem{lewis2020rag}
+P. Lewis, E. Perez, A. Piktus, F. Petroni, V. Karpukhin, N. Goyal, H. K{\"u}ttler, M. Lewis, W. T. Yih, T. Rockt{\"a}schel, S. Riedel, and D. Kiela, ``Retrieval-augmented generation for knowledge-intensive NLP tasks,'' in \emph{Advances in Neural Information Processing Systems}, vol. 33, 2020, pp. 9459--9474.
+
+\bibitem{guu2020realm}
+K. Guu, K. Lee, Z. Tung, P. Pasupat, and M.-W. Chang, ``REALM: Retrieval-augmented language model pre-training,'' in \emph{Proc. Int. Conf. Machine Learning}, 2020.
+
+\bibitem{karpukhin2020dpr}
+V. Karpukhin, B. O{\u{g}}uz, S. Min, P. Lewis, L. Wu, S. Edunov, D. Chen, and W. T. Yih, ``Dense passage retrieval for open-domain question answering,'' in \emph{Proc. Conf. Empirical Methods in Natural Language Processing}, 2020, pp. 6769--6781.
+
+\bibitem{izacard2021leveraging}
+G. Izacard and E. Grave, ``Leveraging passage retrieval with generative models for open domain question answering,'' in \emph{Proc. European Chapter of the Association for Computational Linguistics}, 2021, pp. 874--880.
+
+\bibitem{reimers2019sentencebert}
+N. Reimers and I. Gurevych, ``Sentence-BERT: Sentence embeddings using Siamese BERT-networks,'' in \emph{Proc. Conf. Empirical Methods in Natural Language Processing}, 2019, pp. 3982--3992.
+
+\bibitem{robertson2009bm25}
+S. Robertson and H. Zaragoza, ``The probabilistic relevance framework: BM25 and beyond,'' \emph{Foundations and Trends in Information Retrieval}, vol. 3, no. 4, pp. 333--389, 2009, doi: 10.1561/1500000019.
+
+\bibitem{cormack2009rrf}
+G. V. Cormack, C. L. A. Clarke, and S. Buettcher, ``Reciprocal rank fusion outperforms Condorcet and individual rank learning methods,'' in \emph{Proc. ACM SIGIR}, 2009, pp. 758--759, doi: 10.1145/1571941.1572114.
+
+\bibitem{yasunaga2021qagnn}
+M. Yasunaga, H. Ren, A. Bosselut, P. Liang, and J. Leskovec, ``QA-GNN: Reasoning with language models and knowledge graphs for question answering,'' in \emph{Proc. North American Chapter of the Association for Computational Linguistics: Human Language Technologies}, 2021.
+
+\bibitem{edge2024graphrag}
+D. Edge \emph{et al.}, ``From local to global: A graph RAG approach to query-focused summarization,'' \emph{arXiv preprint arXiv:2404.16130}, 2024.
+
+\bibitem{francis2018cypher}
+N. Francis \emph{et al.}, ``Cypher: An evolving query language for property graphs,'' in \emph{Proc. ACM SIGMOD}, 2018, doi: 10.1145/3183713.3190657.
+
+\bibitem{thakur2021beir}
+N. Thakur, N. Reimers, A. R{\"u}ckl{\'e}, A. Srivastava, and I. Gurevych, ``BEIR: A heterogeneous benchmark for zero-shot evaluation of information retrieval models,'' in \emph{Advances in Neural Information Processing Systems}, vol. 34, 2021.
+
+\bibitem{es2024ragas}
+S. Es, J. James, L. Espinosa-Anke, and S. Schockaert, ``RAGAS: Automated evaluation of retrieval augmented generation,'' in \emph{Proc. European Chapter of the Association for Computational Linguistics: System Demonstrations}, 2024, pp. 150--158, doi: 10.18653/v1/2024.eacl-demo.16.
+
+\bibitem{saadfalcon2024ares}
+J. Saad-Falcon, O. Khattab, C. Potts, and M. Zaharia, ``ARES: An automated evaluation framework for retrieval-augmented generation systems,'' in \emph{Proc. Int. Conf. Learning Representations}, 2024.
+
+\bibitem{lee2020biobert}
+J. Lee, W. Yoon, S. Kim, D. Kim, S. Kim, C. H. So, and J. Kang, ``BioBERT: A pre-trained biomedical language representation model for biomedical text mining,'' \emph{Bioinformatics}, vol. 36, no. 4, pp. 1234--1240, 2020, doi: 10.1093/bioinformatics/btz682.
+
+\bibitem{galeano2022clinical}
+D. Galeano and A. Paccanaro, ``Machine learning prediction of side effects for drugs in clinical trials,'' \emph{Cell Reports Methods}, vol. 2, no. 12, Art. no. 100358, 2022, doi: 10.1016/j.crmeth.2022.100358.
+
+\bibitem{galeano2022data}
+D. Galeano and A. Paccanaro, ``Machine Learning Prediction of Side Effects for Drugs in Clinical Trials -- Galeano and Paccanaro,'' Mendeley Data, Version 1, published Oct. 3, 2022, doi: 10.17632/3z7c4r52n3.1. [Online]. Available: \url{https://data.mendeley.com/datasets/3z7c4r52n3/1}. This is the supplementary data record for the cited GSEM study and is not established as the source of the Kaggle CSV snapshot used here.
+
+\bibitem{jiang2023mistral}
+A. Q. Jiang \emph{et al.}, ``Mistral 7B,'' \emph{arXiv preprint arXiv:2310.06825}, 2023.
+
+\bibitem{qwen2025technical}
+Qwen Team, ``Qwen2.5 technical report,'' \emph{arXiv preprint arXiv:2412.15115}, 2025.
+
+\bibitem{abdin2024phi3}
+M. Abdin \emph{et al.}, ``Phi-3 technical report: A highly capable language model locally on your phone,'' \emph{arXiv preprint arXiv:2404.14219}, 2024.
+
+\bibitem{nygren2026rag}
+S. Nygren, O. Erdogan, P. Avci, A. Daniels, R. Rassool, A. Beheshti, \emph{et al.}, ``RAG-based architectures for drug side effect retrieval using compact LLMs,'' \emph{Scientific Reports}, vol. 16, Art. no. 12754, 2026, doi: 10.1038/s41598-026-41495-2.
+
+\bibitem{kaggle_drug_dataset}
+Kaggle user \texttt{asfarhossainsitab}, ``Drug Side Effects and Indication Dataset,'' Kaggle dataset, n.d. [Online]. Available: \url{https://www.kaggle.com/datasets/asfarhossainsitab/drug-side-effects-indication}. Accessed: Dec. 3, 2026. The supplied notebook records this page as the operational input source; no DOI is recorded for the Kaggle page, and the dataset licence and upstream provenance require independent confirmation.
+
+\bibitem{adusumalli2015reviews}
+S. Adusumalli, H. Lee, Q. Hoi, S.-L. Koo, I. B. Tan, and P. C. Ng, ``Assessment of web-based consumer reviews as a resource for drug performance,'' \emph{Journal of Medical Internet Research}, vol. 17, no. 8, Art. no. e211, 2015, doi: 10.2196/jmir.4396.
+
+\bibitem{khaleel2022faers}
+M. A. Khaleel, A. H. Khan, S. M. S. Ghadzi, A. S. Adnan, and Q. M. Abdallah, ``A standardized dataset of a spontaneous adverse event reporting system,'' \emph{Healthcare}, vol. 10, no. 3, Art. no. 420, 2022, doi: 10.3390/healthcare10030420.
+\end{thebibliography}
+
+
+\end{document}

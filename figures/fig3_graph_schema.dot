@@ -1,0 +1,14 @@
+
+digraph G {
+  graph [rankdir=LR, bgcolor="white", pad="0.25", nodesep="0.8", ranksep="1.0", fontname="Arial", fontsize=20, labelloc="t", label="Typed property-graph schema and observed cardinalities"];
+  node [shape=box, style="rounded,filled", color="#334155", penwidth=1.6, fontname="Arial", fontsize=12, margin="0.18,0.12"];
+  edge [color="#475569", penwidth=1.7, arrowsize=0.9, fontname="Arial", fontsize=10];
+  drug [label="AIML506Drug\n487 nodes", fillcolor="#dbeafe"];
+  effect [label="AIML506Effect\n2,972 nodes", fillcolor="#dcfce7"];
+  disease [label="AIML506Disease\n1,991 nodes", fillcolor="#fef3c7"];
+  drug -> effect [label="HAS_SIDE_EFFECT\n50,199 relations"];
+  drug -> disease [label="TREATS\n6,561 relations"];
+  note [shape=note, label="Each relationship stores:\nfact_id • source_file • snapshot\nDrug–effect and drug–indication\nassociations are not causal proof.", fillcolor="#f8fafc"];
+  effect -> note [style=invis];
+  disease -> note [style=invis];
+}

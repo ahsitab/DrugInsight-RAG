@@ -1,0 +1,13 @@
+system,type,hit_at_5,precision_at_5,mrr_at_5,ndcg_at_5
+DenseVectorRAG,aggregation,0.8333,0.8333,0.8333,0.8333
+DenseVectorRAG,multi_hop,0.5,0.4667,0.5,0.4643
+DenseVectorRAG,semantic,0.1667,0.0333,0.1667,0.0565
+DenseVectorRAG,single_hop,0.8333,0.1667,0.45,0.5466
+GraphRAG,aggregation,1.0,0.2,1.0,1.0
+GraphRAG,multi_hop,1.0,0.2,1.0,1.0
+GraphRAG,semantic,0.0,0.0,0.0,0.0
+GraphRAG,single_hop,1.0,0.2,1.0,1.0
+HybridVectorRAG,aggregation,1.0,0.8667,1.0,0.9757
+HybridVectorRAG,multi_hop,0.5,0.5,0.5,0.5
+HybridVectorRAG,semantic,0.1667,0.0333,0.0556,0.0283
+HybridVectorRAG,single_hop,1.0,0.2,1.0,1.0

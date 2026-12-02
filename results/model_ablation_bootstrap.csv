@@ -1,0 +1,7 @@
+system,baseline,comparison,paired_n,status,accuracy_delta,paired_ci_low,paired_ci_high,median_generation_delta_s
+GraphRAG,Mistral 7B v0.3,Qwen 2.5 7B,30,Complete,0.0667,0.0,0.1667,-0.4295
+GraphRAG,Mistral 7B v0.3,Phi-3.5 Mini,30,Complete,0.0,-0.1,0.1,-1.9357
+DenseVectorRAG,Mistral 7B v0.3,Qwen 2.5 7B,30,Complete,0.0333,0.0,0.1,-2.5785
+DenseVectorRAG,Mistral 7B v0.3,Phi-3.5 Mini,30,Complete,0.0333,0.0,0.1,-1.2916
+HybridVectorRAG,Mistral 7B v0.3,Qwen 2.5 7B,30,Complete,0.0667,0.0,0.1667,-1.4556
+HybridVectorRAG,Mistral 7B v0.3,Phi-3.5 Mini,30,Complete,0.0667,0.0,0.1667,-2.521
