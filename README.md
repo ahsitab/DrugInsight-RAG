@@ -18,6 +18,7 @@
 - **GitHub Repository:** [https://github.com/ahsitab/DrugInsight-RAG](https://github.com/ahsitab/DrugInsight-RAG)
 - **Compiled Manuscript (PDF):** [`main.pdf`](main.pdf) (17-Page IEEE Access-Style Manuscript)
 - **Editable LaTeX Source:** [`main.tex`](main.tex) | Bibliography: [`references.bib`](references.bib)
+- **Neo4j Cypher Reference (PDF):** [`Neo4j Cypher Queries for Drug Knowledge Base.pdf`](Neo4j%20Cypher%20Queries%20for%20Drug%20Knowledge%20Base.pdf) (10 Reference Queries; 5 Selected in Appendix E)
 
 ---
 
@@ -101,6 +102,7 @@ DrugInsight-RAG/
 ├── CITATION.cff                                 # Citation metadata
 ├── CHANGELOG.md                                 # Manuscript & benchmark revision history
 ├── REPORT_QA.md                                 # Build and content QA verification checklist
+├── Neo4j Cypher Queries for Drug Knowledge Base.pdf # 10 Reference Cypher queries for Neo4j Aura
 ├── contact_sheet.png                            # Overview contact sheet of generated figures
 ├── .gitignore                                   # Excludes LaTeX build artifacts, caches, and secrets
 ├── data/

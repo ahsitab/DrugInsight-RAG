@@ -729,6 +729,64 @@ Before treating this report as a final academic or journal submission, the autho
 \item Replace the IEEEtran journal class with the current official IEEE Access template before an actual IEEE Access submission.
 \end{enumerate}
 
+\section{Selected Neo4j Cypher Queries}
+\label{app:cypher}
+Five representative Cypher queries spanning schema audit, single-hop lookup, multi-hop traversal, and global aggregation over \texttt{:AIML506Drug}, \texttt{:AIML506Effect}, and \texttt{:AIML506Disease} are listed below (filter with \texttt{\{snapshot:\$s\}} when isolating a snapshot):
+
+\subsection{Schema Audit: Relationship Totals \& Provenance}
+Counts all \texttt{HAS\_SIDE\_EFFECT} and \texttt{TREATS} edges and verifies each edge carries its source CSV \texttt{fact\_id}:
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize,breaklines=true,frame=single]
+MATCH (d:AIML506Drug)-[r:HAS_SIDE_EFFECT|TREATS]->(target)
+RETURN type(r) AS relationship_type,
+       count(r) AS total_edges,
+       count(r.fact_id) AS traceable_edges
+ORDER BY relationship_type;
+\end{lstlisting}
+
+\subsection{Single-Hop Lookup: Recorded Side Effects}
+Retrieves the first 10 alphabetically ordered adverse reactions recorded for \texttt{midazolam}:
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize,breaklines=true,frame=single]
+MATCH (d:AIML506Drug {name: 'midazolam'})
+      -[:HAS_SIDE_EFFECT]->(e:AIML506Effect)
+RETURN DISTINCT d.name AS drug, e.name AS side_effect
+ORDER BY side_effect ASC LIMIT 10;
+\end{lstlisting}
+
+\subsection{Multi-Hop Intersection: Dual-Indication Drugs}
+Identifies drugs indicated for both \texttt{fracture} and \texttt{osteoporosis} via dual \texttt{TREATS} edges (cf.\ benchmark Q07):
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize,breaklines=true,frame=single]
+MATCH (d:AIML506Drug)-[:TREATS]->
+        (:AIML506Disease {name: 'fracture'}),
+      (d)-[:TREATS]->
+        (:AIML506Disease {name: 'osteoporosis'})
+RETURN DISTINCT d.name AS drug
+ORDER BY drug ASC LIMIT 10;
+\end{lstlisting}
+
+\subsection{Multi-Hop Overlap: Shared Side-Effect Ranking}
+Finds the top 10 drugs sharing the most identical side effects with \texttt{rasburicase} (cf.\ benchmark Q08):
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize,breaklines=true,frame=single]
+MATCH (a:AIML506Drug {name: 'rasburicase'})
+      -[:HAS_SIDE_EFFECT]->(e:AIML506Effect)
+      <-[:HAS_SIDE_EFFECT]-(b:AIML506Drug)
+WHERE a <> b
+RETURN b.name AS similar_drug,
+       count(DISTINCT e) AS shared_side_effects
+ORDER BY shared_side_effects DESC, similar_drug ASC
+LIMIT 10;
+\end{lstlisting}
+
+\subsection{Global Aggregation: Highest Side-Effect Degree}
+Aggregates outgoing \texttt{HAS\_SIDE\_EFFECT} edges across the full graph to rank drugs with the broadest adverse-event profiles (cf.\ benchmark Q17):
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize,breaklines=true,frame=single]
+MATCH (d:AIML506Drug)-[:HAS_SIDE_EFFECT]->
+      (e:AIML506Effect)
+RETURN d.name AS drug,
+       count(DISTINCT e) AS side_effect_count
+ORDER BY side_effect_count DESC, drug ASC
+LIMIT 10;
+\end{lstlisting}
+
 
 \begin{thebibliography}{99}
 \bibitem{lewis2020rag}
